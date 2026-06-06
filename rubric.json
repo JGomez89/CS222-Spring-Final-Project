@@ -1,0 +1,318 @@
+{
+    "rubric": {
+      "title": "Project Proposal Natural Language Rubric",
+      "scoring_model": "binary_pass_fail",
+      "summary_stats": {
+        "universal_core_criteria": 16,
+        "tte_module_criteria": 10,
+        "total_for_tte_studies": 26,
+        "auto_fail_criteria": 3
+      },
+      "modules": [
+        {
+          "module_id": "universal",
+          "module_name": "Universal Core",
+          "pass_threshold": {
+            "min_pass_count": 14,
+            "total_criteria": 16,
+            "mandatory_pass": ["D1"],
+            "notes": "Pass ≥14 of 16 criteria AND pass D1 regardless of total score. Up to two non-auto-fail criteria may fail; grader must attach a specific revision instruction for each failed criterion."
+          },
+          "sections": [
+            {
+              "section_id": "A",
+              "section_name": "Research question quality",
+              "criteria_count": 4,
+              "criteria": [
+                {
+                  "id": "A1",
+                  "name": "Single focused question",
+                  "auto_fail": false,
+                  "question": "Does the proposal ask exactly one primary research question — with a single population, single exposure or intervention, single comparator, and single primary outcome?",
+                  "pass": "One clearly identifiable clinical question. Secondary outcomes are acceptable if clearly designated as secondary rather than co-primary.",
+                  "fail": "Two or more questions posed simultaneously, multiple populations enrolled, or multiple outcomes listed as co-equal aims without a designated primary."
+                },
+                {
+                  "id": "A2",
+                  "name": "PICO completeness",
+                  "auto_fail": false,
+                  "question": "Are all four PICO elements present and identifiable — Population, Intervention or exposure, Comparator, and primary Outcome?",
+                  "pass": "All four elements identifiable. May be labeled explicitly or clearly implied in the specific aims. Comparator must be non-trivial — 'no treatment' is not sufficient for most study types.",
+                  "fail": "One or more PICO elements absent or undefined. Common failures: no comparator stated; outcome vague ('poor outcomes'); population undefined beyond a disease label."
+                },
+                {
+                  "id": "A3",
+                  "name": "Answerable with observational EHR data",
+                  "auto_fail": false,
+                  "question": "Is the research question answerable using retrospective EHR records without requiring randomization, prospective enrollment, or experimental manipulation?",
+                  "pass": "The question asks about an association, comparative effectiveness, or descriptive pattern observable in existing healthcare records. TriNetX or a comparable EHR platform could feasibly answer it.",
+                  "fail": "The question requires prospective data collection, patient-reported outcomes not routinely coded in EHR, randomization, or experimental treatment assignment."
+                },
+                {
+                  "id": "A4",
+                  "name": "Novelty statement present and specific",
+                  "auto_fail": false,
+                  "question": "Does the proposal include a gap statement that (1) summarizes what is already known and (2) explicitly names the specific knowledge gap this study fills — not just that 'more research is needed'?",
+                  "pass": "At least two sentences: one summarizing existing evidence, one naming the specific gap. The gap must name what population, exposure, or outcome is missing from prior work.",
+                  "fail": "No gap statement present, or the gap is generic ('this topic has been understudied,' 'the relationship has not been fully elucidated') without referencing what prior evidence already exists."
+                }
+              ]
+            },
+            {
+              "section_id": "B",
+              "section_name": "Background and significance",
+              "criteria_count": 3,
+              "criteria": [
+                {
+                  "id": "B1",
+                  "name": "Clinical burden established",
+                  "auto_fail": false,
+                  "question": "Does the background establish why this clinical problem matters — through prevalence, incidence, mortality, morbidity, cost, or unmet clinical need — before presenting prior literature?",
+                  "pass": "At least one concrete measure of disease burden cited or referenced. A descriptive statement with citation is acceptable — a precise numerical statistic is not required.",
+                  "fail": "Background launches directly into prior studies without first establishing why the disease matters. A non-expert reviewer could not answer 'why does this problem need solving?'"
+                },
+                {
+                  "id": "B2",
+                  "name": "Prior literature cited",
+                  "auto_fail": false,
+                  "question": "Does the proposal reference at least one peer-reviewed study to support the background, identify the gap, or justify the methodology?",
+                  "pass": "At least one published study is cited or referenced by name or journal. A template study used as a methodological 'recipe' counts toward this requirement.",
+                  "fail": "No published study cited anywhere in the proposal. Claims about existing evidence made without attribution. A reference list of zero items is an automatic fail on this criterion."
+                },
+                {
+                  "id": "B3",
+                  "name": "Gap is specific and justified",
+                  "auto_fail": false,
+                  "question": "Is the knowledge gap specific enough that a reviewer could identify exactly which population, exposure, or outcome combination has not yet been studied?",
+                  "pass": "The gap names a specific combination: e.g., 'No large RWE study has examined GLP-1 agonist use and mood stabilization in patients with comorbid bipolar disorder and T2DM.' Population + exposure + outcome all present.",
+                  "fail": "Gap vague: 'GLP-1 agonists have been understudied in mental health,' or 'this relationship is not fully understood.' Vague gaps do not justify the specific study being proposed."
+                }
+              ]
+            },
+            {
+              "section_id": "C",
+              "section_name": "Methods and feasibility",
+              "criteria_count": 5,
+              "criteria": [
+                {
+                  "id": "C1",
+                  "name": "Study design explicitly labeled",
+                  "auto_fail": false,
+                  "question": "Is the study design identified by name using a recognized epidemiological term in the methods section?",
+                  "pass": "Proposal uses one of: retrospective cohort study, target trial emulation, cross-sectional study, case-control study, descriptive epidemiological study, or equivalent recognized term. Label must appear in the methods section.",
+                  "fail": "Design described informally ('we will look at patients who…') without naming the study type. Or the design label appears only in the title but not in the methods section."
+                },
+                {
+                  "id": "C2",
+                  "name": "Cohort defined in plain language",
+                  "auto_fail": false,
+                  "question": "Are inclusion and exclusion criteria written in plain clinical language — without ICD-10, CPT, RxNorm, or LOINC codes — with at least two inclusion criteria and one exclusion criterion stated?",
+                  "pass": "Criteria describe clinical characteristics in natural language: diagnosis name, medication class, age range, sex, comorbidity, or prior procedure. Minimum: two inclusions + one exclusion.",
+                  "fail": "Criteria expressed as code lists. No criteria stated. Or criteria so vague ('adults with diabetes') that they provide no methodological direction for building a TriNetX query."
+                },
+                {
+                  "id": "C3",
+                  "name": "Primary outcome specified",
+                  "auto_fail": false,
+                  "question": "Is exactly one primary outcome defined — measurable in EHR data — and clearly designated as primary rather than co-equal with secondary outcomes?",
+                  "pass": "One outcome named as the primary endpoint. Must be observable in EHR (diagnosis code, procedure, lab value, prescription, or mortality). Secondary outcomes may be listed but are designated as secondary.",
+                  "fail": "No outcome named. Multiple outcomes listed as co-primary. Outcome not observable in EHR data (e.g., 'quality of life' without a validated, coded instrument)."
+                },
+                {
+                  "id": "C4",
+                  "name": "Feasibility acknowledged",
+                  "auto_fail": false,
+                  "question": "Does the proposal provide any evidence that the proposed cohort is large enough to yield meaningful results — through a TriNetX patient count, a reference to a similar cohort, or an explicit feasibility statement?",
+                  "pass": "Proposal includes an approximate patient N from TriNetX, references a similar-sized cohort from prior literature, or explicitly states that a feasibility check was performed. Even a rough estimate ('approximately 10,000 patients') passes.",
+                  "fail": "No mention of cohort size or feasibility. The proposal does not address whether sufficient patients exist to answer the proposed question."
+                },
+                {
+                  "id": "C5",
+                  "name": "Timeline present",
+                  "auto_fail": false,
+                  "question": "Does the proposal include any indication of a project timeline or expected completion date?",
+                  "pass": "Any timeline format is acceptable: a milestone list, a sentence stating expected completion, or a dated schedule. A 12-month window is standard for student projects.",
+                  "fail": "No timeline or completion target mentioned anywhere in the proposal. The proposal provides no indication of when or in what sequence the study will be conducted."
+                }
+              ]
+            },
+            {
+              "section_id": "D",
+              "section_name": "Ethics and limitations",
+              "criteria_count": 2,
+              "criteria": [
+                {
+                  "id": "D1",
+                  "name": "IRB status stated",
+                  "auto_fail": true,
+                  "auto_fail_label": "Auto-fail if absent",
+                  "question": "Does the proposal explicitly address whether IRB review is required, exempt, or planned — with no ambiguity about the ethics review status of the project?",
+                  "pass": "Proposal states one of: (1) IRB exempt — TriNetX data is de-identified and the study qualifies; (2) IRB approved — include status or number; or (3) IRB submission is planned prior to data access. Any of the three passes.",
+                  "fail": "IRB not mentioned anywhere. This is a hard fail and blocks advancement to Phase 4 regardless of all other scores. No exceptions — IRB status must be addressed even for exempt studies."
+                },
+                {
+                  "id": "D2",
+                  "name": "At least one limitation acknowledged",
+                  "auto_fail": false,
+                  "question": "Does the proposal acknowledge at least one specific limitation inherent to the study design or data source — by name, not by generic disclaimer?",
+                  "pass": "At least one specific limitation named: EHR capture bias, residual confounding, TriNetX network variability, missing geographic or insurance data, inability to verify adherence, or lack of pharmacy dispensing records.",
+                  "fail": "Limitations section absent. Or sole statement is 'this study has limitations that future research should address.' Generic acknowledgment without naming any specific limitation fails."
+                }
+              ]
+            },
+            {
+              "section_id": "E",
+              "section_name": "Format and structure",
+              "criteria_count": 2,
+              "criteria": [
+                {
+                  "id": "E1",
+                  "name": "Length within acceptable range",
+                  "auto_fail": false,
+                  "question": "Is the proposal between 1.5 and 4 pages in total length, including references?",
+                  "pass": "1.5 to 4 pages total. Target is 2–3 pages. A proposal slightly over 4 pages passes if the excess is entirely references or a timeline appendix.",
+                  "fail": "Fewer than 1.5 pages (insufficient detail to evaluate) or more than 4 pages of non-reference content (exceeds student proposal scope; signals inability to prioritize)."
+                },
+                {
+                  "id": "E2",
+                  "name": "Methods ≤ 50% of total word count",
+                  "auto_fail": false,
+                  "question": "Does the methods section comprise 50% or less of the total word count — excluding references — demonstrating that the student can argue WHY the study matters, not just describe HOW it will be done?",
+                  "pass": "Background, significance, and aims sections together contain at least half of the non-reference word count. The proposal is balanced: significance matches or exceeds methods in depth.",
+                  "fail": "Methods exceed 60% of total word count, leaving significance and background underdeveloped. Per NSF GRFP annotated examples, this is the single most common failure mode in student proposals."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "module_id": "tte",
+          "module_name": "Target Trial Emulation (TTE) Module",
+          "applies_when": "study_type == 'target_trial_emulation'",
+          "pass_threshold": {
+            "min_pass_count": 8,
+            "total_criteria": 10,
+            "mandatory_pass": ["TTE2", "TTE4"],
+            "revisable_required": ["TTE3", "TTE5"],
+            "notes": "Pass ≥8 of 10 AND pass both TTE2 and TTE4 (auto-fail criteria). TTE3 and TTE5 are Required but can be fixed by revision and return to Phase 02. Grader must attach a specific revision instruction for every failed criterion."
+          },
+          "sections": [
+            {
+              "section_id": "TTE",
+              "section_name": "Target trial emulation — design module",
+              "criteria_count": 10,
+              "criteria": [
+                {
+                  "id": "TTE1",
+                  "name": "Target trial explicitly described",
+                  "auto_fail": false,
+                  "required": false,
+                  "question": "Does the proposal describe the hypothetical randomized trial being emulated — naming who would be enrolled, what treatment would be randomly assigned, and what would be measured?",
+                  "pass": "Proposal states it is emulating a target trial AND describes the hypothetical trial's key features: eligible population, treatment assignment (what would be randomized), and primary outcome. A formal protocol table is not required — clear prose suffices.",
+                  "fail": "Study labeled as TTE but no hypothetical trial described. Proposal proceeds directly to TriNetX query logic without articulating what randomized trial the observational study emulates."
+                },
+                {
+                  "id": "TTE2",
+                  "name": "Active comparator — not non-users",
+                  "auto_fail": true,
+                  "auto_fail_label": "Auto-fail if violated",
+                  "required": true,
+                  "question": "Is the comparator group an active treatment group receiving a different drug in the same clinical indication — not non-users, untreated patients, or the general population?",
+                  "pass": "The comparator receives a different active therapy for the same condition (e.g., DPP-4 inhibitors vs. GLP-1 agonists for T2DM; lithium vs. valproate for bipolar disorder). Both groups are new initiators of an active treatment.",
+                  "fail": "'Patients not taking [drug X],' 'non-users,' or 'general population' used as comparator. Introduces uncontrollable confounding by indication that cannot be corrected by PSM. Requires complete study redesign — cannot be fixed by revision."
+                },
+                {
+                  "id": "TTE3",
+                  "name": "New user (incident user) design",
+                  "auto_fail": false,
+                  "required": true,
+                  "required_label": "Required",
+                  "question": "Does the proposal restrict inclusion to patients who are newly initiating the study treatment — explicitly excluding prevalent users who were already on the drug at the index date?",
+                  "pass": "A lookback window is defined (typically 6 months to 2 years) during which patients must have had no prior use of the study drugs. Prevalent users explicitly excluded. New initiators only.",
+                  "fail": "No restriction to new users specified, or prevalent users included without acknowledgment. Missing the new user design confounds treatment duration with treatment effect and biases survival estimates."
+                },
+                {
+                  "id": "TTE4",
+                  "name": "Index date (time-zero) explicitly defined",
+                  "auto_fail": true,
+                  "auto_fail_label": "Auto-fail if missing",
+                  "required": true,
+                  "question": "Is the index date (time-zero) explicitly defined for both the treatment group and the comparator group — and applied consistently across both arms?",
+                  "pass": "A specific event defines time-zero for cohort entry (e.g., 'the date of the first prescription fill for the study drug') and this definition applies symmetrically to both treatment and comparator groups.",
+                  "fail": "Index date undefined, vague ('around the time of diagnosis'), or different between groups without justification. An undefined or inconsistent time-zero is the primary mechanism of immortal time bias — not correctable post hoc."
+                },
+                {
+                  "id": "TTE5",
+                  "name": "Washout period with duration specified",
+                  "auto_fail": false,
+                  "required": true,
+                  "required_label": "Required",
+                  "question": "Is a washout lookback period defined — with a specific duration in months or years — to exclude patients with any prior exposure to the study treatments before the index date?",
+                  "pass": "A concrete lookback window is stated: e.g., 'patients with any GLP-1 agonist or DPP-4 inhibitor prescription in the 12 months prior to the index date were excluded.' Duration must be specified in months or years.",
+                  "fail": "No washout period mentioned. Or washout stated without duration: 'patients with prior use were excluded' without specifying how far back 'prior' extends. A duration must be stated."
+                },
+                {
+                  "id": "TTE6",
+                  "name": "Eligibility criteria applied symmetrically to both arms",
+                  "auto_fail": false,
+                  "required": false,
+                  "question": "Are the same inclusion and exclusion criteria applied to both the treatment group and the comparator group — with no criteria unique to one arm without explicit justification?",
+                  "pass": "All stated criteria govern both groups equally. The same diagnostic requirements, age restrictions, comorbidity thresholds, and exclusions apply to both treatment and comparator arms without asymmetry.",
+                  "fail": "Criteria stated for only one group, or different criteria apply to treatment vs. comparator without explanation. Asymmetric eligibility creates structurally non-comparable groups before any statistical adjustment is applied."
+                },
+                {
+                  "id": "TTE7",
+                  "name": "Follow-up period fully defined",
+                  "auto_fail": false,
+                  "required": false,
+                  "question": "Is the follow-up period defined with (1) a start point, (2) a maximum duration, and (3) at least one censoring condition stated?",
+                  "pass": "All three elements present: start (index date), maximum duration (e.g., '12 months'), and at least one censoring condition (outcome event, death, loss to follow-up, or end of study period).",
+                  "fail": "'Patients were followed until the outcome' without a maximum duration or censoring conditions. Open-ended follow-up without defined censoring is methodologically incomplete and prevents replication."
+                },
+                {
+                  "id": "TTE8",
+                  "name": "Analytic approach named — ITT or per-protocol",
+                  "auto_fail": false,
+                  "required": false,
+                  "question": "Does the proposal specify whether it uses an intention-to-treat (ITT), per-protocol, or combined analytic approach to handle treatment discontinuation or switching after the index date?",
+                  "pass": "Proposal explicitly names the analytic strategy: ITT (patients analyzed as assigned regardless of adherence), per-protocol (restricted to adherent patients), or both. Naming the approach is sufficient at the proposal stage.",
+                  "fail": "Analysis section describes PSM or Cox regression without specifying how treatment switching or discontinuation is handled. Naming a statistical test alone (e.g., 'log-rank test') does not satisfy this criterion."
+                },
+                {
+                  "id": "TTE9",
+                  "name": "Confounding by indication explicitly addressed",
+                  "auto_fail": false,
+                  "required": false,
+                  "question": "Does the proposal acknowledge that patients who received Treatment A vs. Treatment B may differ systematically in disease severity or clinical profile — and name a method for addressing this selection difference?",
+                  "pass": "Proposal identifies confounding by indication by name or description (e.g., 'patients initiated on GLP-1 agonists may have higher cardiometabolic risk than those initiated on DPP-4 inhibitors'). A remediation method is named: PSM, IPTW, or multivariable regression.",
+                  "fail": "'We will control for confounders with PSM' without acknowledging that treatment selection itself is the confounding mechanism. Or confounding is not mentioned. Generic confounder control does not substitute for naming confounding by indication."
+                },
+                {
+                  "id": "TTE10",
+                  "name": "Confounder adjustment method and variables described",
+                  "auto_fail": false,
+                  "required": false,
+                  "question": "Is the statistical method for confounder adjustment named — including a general description of the variable categories that will be included in the matching or regression model?",
+                  "pass": "Method named (propensity score matching, IPTW, or multivariable regression) AND variable categories described (e.g., 'demographics, comorbidities, and concurrent medications at baseline'). An exhaustive variable list is not required.",
+                  "fail": "'PSM will be used' with no description of what will be matched on. A method named without variable categories is insufficient — demonstrates the student has not yet thought through the matching strategy."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "global_rules": {
+        "scoring_type": "binary_pass_fail",
+        "auto_fail_behavior": "A criterion marked auto_fail:true blocks advancement to Phase 4 regardless of all other scores.",
+        "revision_requirement": "Grader must attach a specific revision instruction for every failed criterion naming the exact deficiency and the correction needed.",
+        "advancement_blocked_by": ["D1", "TTE2", "TTE4"],
+        "tte_revisable_required": {
+          "criteria": ["TTE3", "TTE5"],
+          "notes": "Labeled Required but can be fixed by revision and return to Phase 02; do not block advancement the same way auto-fail criteria do."
+        },
+        "universal_pass_rule": "Pass ≥14 of 16 universal criteria AND D1 must pass.",
+        "tte_pass_rule": "Pass ≥8 of 10 TTE criteria AND both TTE2 and TTE4 must pass.",
+        "total_criteria_for_tte_study": 26
+      }
+    }
+  }
