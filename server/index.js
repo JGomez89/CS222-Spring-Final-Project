@@ -1,74 +1,386 @@
 import 'dotenv/config';
 import cors from 'cors';
 import express from 'express';
+import { suggestCodes } from './agents/codeAgent.js';
+import { suggestCohort } from './agents/cohortAgent.js';
+import { classifyConfounders } from './agents/confounderAgent.js';
+import { generateDiagram } from './agents/diagramAgent.js';
+import { estimateFeasibility } from './agents/feasibilityAgent.js';
+import { assessMeasurability } from './agents/measurabilityAgent.js';
+import { checkNovelty } from './agents/noveltyAgent.js';
+import { extractPico, extractPicoField } from './agents/picoAgent.js';
+import { reviewPico } from './agents/picoReviewAgent.js';
+import { generatePivotVariants } from './agents/pivotAgent.js';
+import { suggestPivotPrompt } from './agents/pivotPromptAgent.js';
+import {
+  generateBackground,
+  generateBroaderImpact,
+  generateMethods,
+  generateProposal as generateTriNetXProposal
+} from './agents/proposalAgent.js';
+import { gradeProposal } from './agents/rubricAgent.js';
+import { runCoherencyCheck } from './agents/coherencyAgent.js';
+import { runCodeValidityCheck } from './agents/codeValidityAgent.js';
+import { runRarityEstimate } from './agents/rarityAgent.js';
+import { generatePanelSummary } from './agents/panelSummaryAgent.js';
+import { adaptNoveltyCheck } from './panel/adaptNovelty.js';
+import { computeDesignReadiness } from './panel/designReadiness.js';
+import { adaptRubricCheck } from './panel/adaptRubric.js';
+import { runSpecificityCheck } from './agents/specificityAgent.js';
+import { runTemporalSpecificityCheck } from './agents/temporalSpecificityAgent.js';
+import { matchTemplate } from './agents/templateAgent.js';
 import { proposalLatexToPdf } from './pdfExport.js';
-import { answerAgentQuestion, generateProposal, startAgentSession } from './proposalGenerator.js';
+import {
+  answerAgentQuestion,
+  generateProposal,
+  startAgentSession
+} from './proposalGenerator.js';
+import {
+  connectLlm,
+  disconnectLlm,
+  getLlmStatus,
+  hasEffectiveLLM,
+  setLlmModel,
+  testLlmConnection
+} from './llmConfig.js';
 
 const app = express();
 const port = Number(process.env.PORT || 8787);
 
 app.use(cors({ origin: process.env.CORS_ORIGIN || true }));
-app.use(express.json({ limit: '1mb' }));
+app.use(express.json({ limit: '2mb' }));
 
 app.get('/api/health', (_request, response) => {
   response.json({
     ok: true,
-    mode: process.env.LLM_API_KEY ? 'api-ready' : 'local-fallback'
+    mode: hasEffectiveLLM() ? 'api-ready' : 'local-fallback'
   });
+});
+
+app.get('/api/llm/status', (_request, response) => {
+  response.json(getLlmStatus());
+});
+
+app.post('/api/llm/model', (request, response) => {
+  try {
+    const { model } = request.body || {};
+    response.json(setLlmModel(model));
+  } catch (error) {
+    response.status(400).json({ error: error.message });
+  }
+});
+
+app.post('/api/llm/connect', (_request, response) => {
+  try {
+    response.json(connectLlm());
+  } catch (error) {
+    response.status(400).json({ error: error.message });
+  }
+});
+
+app.post('/api/llm/disconnect', (_request, response) => {
+  response.json(disconnectLlm());
+});
+
+app.post('/api/llm/test', async (_request, response) => {
+  try {
+    response.json(await testLlmConnection());
+  } catch (error) {
+    response.status(500).json({ error: error.message });
+  }
+});
+
+app.post('/api/pico/extract', async (request, response) => {
+  try {
+    const { studyType, therapeuticArea, rawIdea, regenerate } = request.body || {};
+    if (!String(rawIdea || '').trim()) {
+      response.status(400).json({ error: 'rawIdea is required.' });
+      return;
+    }
+    response.json(await extractPico({
+      studyType,
+      therapeuticArea,
+      rawIdea,
+      regenerate: Boolean(regenerate)
+    }));
+  } catch (error) {
+    response.status(500).json({ error: 'PICO extraction failed.', detail: error.message });
+  }
+});
+
+app.post('/api/pico/extract-field', async (request, response) => {
+  try {
+    const { field, rawIdea, studyType, therapeuticArea, pico } = request.body || {};
+    if (!field) {
+      response.status(400).json({ error: 'field is required.' });
+      return;
+    }
+    response.json(await extractPicoField({ field, rawIdea, studyType, therapeuticArea, pico }));
+  } catch (error) {
+    response.status(500).json({ error: 'PICO field extraction failed.', detail: error.message });
+  }
+});
+
+app.post('/api/pico/review', async (request, response) => {
+  try {
+    const { pico, gap, studyType, rawIdea, priorWork } = request.body || {};
+    response.json(await reviewPico({ pico, gap, studyType, rawIdea, priorWork }));
+  } catch (error) {
+    response.status(500).json({ error: 'PICO review failed.', detail: error.message });
+  }
+});
+
+app.post('/api/novelty/check', async (request, response) => {
+  try {
+    response.json(await checkNovelty(request.body || {}));
+  } catch (error) {
+    response.status(500).json({ error: 'Novelty check failed.', detail: error.message });
+  }
+});
+
+app.post('/api/feasibility/estimate', async (request, response) => {
+  try {
+    response.json(await estimateFeasibility(request.body || {}));
+  } catch (error) {
+    response.status(500).json({ error: 'Feasibility estimate failed.', detail: error.message });
+  }
+});
+
+app.post('/api/pivot/generate', async (request, response) => {
+  try {
+    response.json(await generatePivotVariants(request.body || {}));
+  } catch (error) {
+    response.status(500).json({ error: 'Pivot generation failed.', detail: error.message });
+  }
+});
+
+app.post('/api/pivot/suggestPrompt', async (request, response) => {
+  try {
+    response.json(await suggestPivotPrompt(request.body || {}));
+  } catch (error) {
+    response.status(500).json({ error: 'Pivot prompt suggestion failed.', detail: error.message });
+  }
+});
+
+app.post('/api/template/match', async (request, response) => {
+  try {
+    response.json(await matchTemplate(request.body || {}));
+  } catch (error) {
+    response.status(500).json({ error: 'Template match failed.', detail: error.message });
+  }
+});
+
+app.post('/api/confounders/classify', async (request, response) => {
+  try {
+    response.json(await classifyConfounders(request.body || {}));
+  } catch (error) {
+    response.status(500).json({ error: 'Confounder classification failed.', detail: error.message });
+  }
+});
+
+app.post('/api/cohort/suggest', async (request, response) => {
+  try {
+    response.json(await suggestCohort(request.body || {}));
+  } catch (error) {
+    response.status(500).json({ error: 'Cohort suggestion failed.', detail: error.message });
+  }
+});
+
+app.post('/api/codes/suggest', async (request, response) => {
+  try {
+    response.json(await suggestCodes(request.body || {}));
+  } catch (error) {
+    response.status(500).json({ error: 'Code suggestion failed.', detail: error.message });
+  }
+});
+
+app.post('/api/measurability/assess', async (request, response) => {
+  try {
+    const { variables } = request.body || {};
+    if (!Array.isArray(variables) || !variables.length) {
+      response.status(400).json({ error: 'variables array is required.' });
+      return;
+    }
+    response.json(await assessMeasurability(request.body || {}));
+  } catch (error) {
+    response.status(500).json({ error: 'Measurability assessment failed.', detail: error.message });
+  }
+});
+
+app.post('/api/proposal/background', async (request, response) => {
+  try {
+    response.json(await generateBackground(request.body || {}));
+  } catch (error) {
+    response.status(500).json({ error: 'Background generation failed.', detail: error.message });
+  }
+});
+
+app.post('/api/proposal/methods', async (request, response) => {
+  try {
+    response.json(await generateMethods(request.body || {}));
+  } catch (error) {
+    response.status(500).json({ error: 'Methods generation failed.', detail: error.message });
+  }
+});
+
+app.post('/api/proposal/broaderimpact', async (request, response) => {
+  try {
+    response.json(await generateBroaderImpact(request.body || {}));
+  } catch (error) {
+    response.status(500).json({ error: 'Broader impact generation failed.', detail: error.message });
+  }
+});
+
+app.post('/api/proposal/generate', async (request, response) => {
+  try {
+    response.json(await generateTriNetXProposal(request.body || {}));
+  } catch (error) {
+    response.status(500).json({ error: 'Proposal generation failed.', detail: error.message });
+  }
+});
+
+app.post('/api/panel/summary', async (request, response) => {
+  try {
+    const { pico, coherencyCriteria, specificityDimensions } = request.body || {};
+    response.json(await generatePanelSummary({ pico, coherencyCriteria, specificityDimensions }));
+  } catch (error) {
+    response.status(500).json({ error: 'Panel summary failed.', detail: error.message });
+  }
+});
+
+app.post('/api/panel/checks/coherency', async (request, response) => {
+  try {
+    const { pico, studyType } = request.body || {};
+    response.json({ check: await runCoherencyCheck({ pico, studyType }) });
+  } catch (error) {
+    response.status(500).json({ error: 'Coherency check failed.', detail: error.message });
+  }
+});
+
+app.post('/api/panel/checks/feasibility/codes', async (request, response) => {
+  try {
+    const { outcome, studyType, pico } = request.body || {};
+    response.json({ layer: await runCodeValidityCheck({ outcome, studyType, pico }) });
+  } catch (error) {
+    response.status(500).json({ error: 'Code validity check failed.', detail: error.message });
+  }
+});
+
+app.post('/api/panel/checks/feasibility/rarity', async (request, response) => {
+  try {
+    const { pico } = request.body || {};
+    response.json({ layer: await runRarityEstimate({ pico }) });
+  } catch (error) {
+    response.status(500).json({ error: 'Rarity estimate failed.', detail: error.message });
+  }
+});
+
+app.post('/api/panel/checks/novelty', async (request, response) => {
+  try {
+    const { confidence, ...body } = request.body || {};
+    const result = await adaptNoveltyCheck(body, { confidence: confidence || 'live' });
+    response.json(result);
+  } catch (error) {
+    response.status(500).json({ error: 'Novelty check failed.', detail: error.message });
+  }
+});
+
+app.post('/api/panel/checks/specificity', async (request, response) => {
+  try {
+    const { pico, studyType } = request.body || {};
+    response.json(await runSpecificityCheck({ pico, studyType }));
+  } catch (error) {
+    response.status(500).json({ error: 'Specificity check failed.', detail: error.message });
+  }
+});
+
+app.post('/api/panel/checks/temporal-specificity', async (request, response) => {
+  try {
+    response.json(await runTemporalSpecificityCheck(request.body || {}));
+  } catch (error) {
+    response.status(500).json({ error: 'Temporal specificity check failed.', detail: error.message });
+  }
+});
+
+app.post('/api/panel/checks/design-readiness', async (request, response) => {
+  try {
+    const { phase2State } = request.body || {};
+    response.json({ check: computeDesignReadiness(phase2State) });
+  } catch (error) {
+    response.status(500).json({ error: 'Design readiness check failed.', detail: error.message });
+  }
+});
+
+app.post('/api/panel/checks/rubric', async (request, response) => {
+  try {
+    const { proposalText, studyType, pico } = request.body || {};
+    if (!String(proposalText || '').trim()) {
+      response.status(400).json({ error: 'proposalText is required.' });
+      return;
+    }
+    response.json(await adaptRubricCheck({ proposalText, studyType, pico }));
+  } catch (error) {
+    response.status(500).json({ error: 'Rubric check failed.', detail: error.message });
+  }
+});
+
+app.post('/api/rubric/grade', async (request, response) => {
+  try {
+    const { proposal } = request.body || {};
+    if (!proposal?.sections) {
+      response.status(400).json({ error: 'proposal.sections is required.' });
+      return;
+    }
+    response.json(await gradeProposal(request.body || {}));
+  } catch (error) {
+    response.status(500).json({ error: 'Rubric grading failed.', detail: error.message });
+  }
+});
+
+app.post('/api/diagram/generate', async (request, response) => {
+  try {
+    response.json(generateDiagram(request.body || {}));
+  } catch (error) {
+    response.status(500).json({ error: 'Diagram generation failed.', detail: error.message });
+  }
 });
 
 app.post('/api/agent/start', async (request, response) => {
   try {
     const payload = request.body || {};
-
     if (!String(payload.topic || '').trim()) {
       response.status(400).json({ error: 'Topic is required.' });
       return;
     }
-
     response.json(await startAgentSession(payload));
   } catch (error) {
-    response.status(500).json({
-      error: 'Agent start failed.',
-      detail: error instanceof Error ? error.message : String(error)
-    });
+    response.status(500).json({ error: 'Agent start failed.', detail: error.message });
   }
 });
 
 app.post('/api/agent/answer', async (request, response) => {
   try {
     const payload = request.body || {};
-
     if (!String(payload.answer || '').trim()) {
       response.status(400).json({ error: 'Answer is required.' });
       return;
     }
-
     response.json(await answerAgentQuestion(payload));
   } catch (error) {
-    response.status(500).json({
-      error: 'Answer integration failed.',
-      detail: error instanceof Error ? error.message : String(error)
-    });
+    response.status(500).json({ error: 'Answer integration failed.', detail: error.message });
   }
 });
 
 app.post('/api/proposal', async (request, response) => {
   try {
     const payload = request.body || {};
-
     if (!String(payload.topic || '').trim()) {
       response.status(400).json({ error: 'Topic is required.' });
       return;
     }
-
-    const result = await generateProposal(payload);
-    response.json(result);
+    response.json(await generateProposal(payload));
   } catch (error) {
-    response.status(500).json({
-      error: 'Proposal generation failed.',
-      detail: error instanceof Error ? error.message : String(error)
-    });
+    response.status(500).json({ error: 'Proposal generation failed.', detail: error.message });
   }
 });
 
@@ -76,23 +388,17 @@ app.post('/api/export/pdf', async (request, response) => {
   try {
     const payload = request.body || {};
     const latex = String(payload.proposalLatex || '').trim();
-
     if (!latex) {
       response.status(400).json({ error: 'proposalLatex is required.' });
       return;
     }
-
     const title = String(payload.title || 'proposal').trim();
     const pdf = await proposalLatexToPdf(latex, title);
-
     response.setHeader('Content-Type', 'application/pdf');
     response.setHeader('Content-Disposition', 'attachment; filename="proposal.pdf"');
     response.send(pdf);
   } catch (error) {
-    response.status(500).json({
-      error: 'PDF export failed.',
-      detail: error instanceof Error ? error.message : String(error)
-    });
+    response.status(500).json({ error: 'PDF export failed.', detail: error.message });
   }
 });
 

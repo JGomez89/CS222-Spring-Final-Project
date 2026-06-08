@@ -1,0 +1,170 @@
+import { callLLM, hasLLM } from './llmClient.js';
+import { summarizeLlmError } from '../llmConfig.js';
+import {
+  normalizeTherapeuticArea,
+  suggestTherapeuticAreaFromIdea,
+  THERAPEUTIC_AREAS
+} from '../therapeuticAreas.js';
+
+const AREA_LIST = THERAPEUTIC_AREAS.join(', ');
+
+const PICO_SYSTEM_PROMPT = `You are a clinical research assistant specializing in TriNetX real-world evidence studies.
+Extract structured PICo elements (population, exposure, comparator, outcome), infer therapeutic area(s), and suggest a study type from a rough research idea.
+Return strict JSON:
+{
+  "population": "",
+  "exposure": "",
+  "comparator": "",
+  "outcome": "",
+  "therapeuticAreaPrimary": "",
+  "therapeuticAreaSecondary": "",
+  "suggestedStudyType": "tte|ce|da|de|ds|rd",
+  "warnings": ["optional warning strings"]
+}
+Do not include timeframe — that is captured separately during feasibility review.
+therapeuticAreaPrimary and therapeuticAreaSecondary must be chosen from this list only: ${AREA_LIST}
+suggestedStudyType must be one of: tte, ce, da, de, ds, rd (prefer tte for comparative treatment studies).
+Use specific clinical language. Do not invent cohort sizes.`;
+
+const FIELD_PROMPTS = {
+  population: 'Write only the Population (P) element for this TriNetX study. One concise clinical sentence.',
+  exposure: 'Write only the Intervention/Exposure (I) element. One concise clinical sentence.',
+  comparator: 'Write only the Comparator (C) element. Prefer an active comparator, not non-users.',
+  outcome: 'Write only the Outcome (O) element. Must be a hard EHR-coded endpoint.',
+  timeframe: 'Write only the Timeframe (T) element. Include follow-up duration after index.'
+};
+
+function buildPicoResponse(parsed, rawIdea, therapeuticArea, { regenerate = false } = {}) {
+  const suggested = suggestTherapeuticAreaFromIdea(rawIdea);
+  const fromModel = {
+    primary: normalizeTherapeuticArea(parsed?.therapeuticAreaPrimary),
+    secondary: normalizeTherapeuticArea(parsed?.therapeuticAreaSecondary)
+  };
+  const inferred = {
+    primary: fromModel.primary || suggested.primary,
+    secondary: fromModel.secondary || suggested.secondary
+  };
+
+  const useExistingPrimary = !regenerate && Boolean(therapeuticArea?.primary?.trim());
+  const useExistingSecondary = !regenerate && Boolean(therapeuticArea?.secondary?.trim());
+
+  return {
+    population: parsed?.population || '',
+    exposure: parsed?.exposure || '',
+    comparator: parsed?.comparator || '',
+    outcome: parsed?.outcome || '',
+    timeframe: parsed?.timeframe || '',
+    warnings: parsed?.warnings || [],
+    suggestedStudyType: parsed?.suggestedStudyType || null,
+    therapeuticArea: {
+      primary: useExistingPrimary ? therapeuticArea.primary : inferred.primary,
+      secondary: useExistingSecondary ? therapeuticArea.secondary : inferred.secondary
+    }
+  };
+}
+
+export async function extractPico({ studyType, therapeuticArea, rawIdea, regenerate = false }) {
+  const idea = String(rawIdea || '').trim();
+  const effectiveStudyType = regenerate ? null : studyType;
+  const effectiveArea = regenerate ? { primary: '', secondary: '' } : therapeuticArea;
+
+  const areaPrimary = effectiveArea?.primary || '';
+  const areaSecondary = effectiveArea?.secondary || '';
+  const areaLine = areaPrimary
+    ? `Therapeutic area: ${areaPrimary}${areaSecondary ? ` (secondary: ${areaSecondary})` : ''}`
+    : 'Therapeutic area: not yet specified — infer from the research idea.';
+
+  const studyTypeLine = effectiveStudyType
+    ? `Study type: ${effectiveStudyType}`
+    : 'Study type: not yet specified — infer the best fit from the research idea.';
+
+  const regenerateLine = regenerate
+    ? 'Regenerate all PICo components fresh from the research idea only. Ignore any prior study framing.\n\n'
+    : '';
+
+  let parsed = null;
+  let llmError = null;
+  try {
+    parsed = await callLLM({
+      system: PICO_SYSTEM_PROMPT,
+      user: `${regenerateLine}${studyTypeLine}\n${areaLine}\n\nResearch idea: ${idea}`,
+      responseFormat: 'json'
+    });
+  } catch (error) {
+    llmError = error?.message || 'LLM request failed.';
+    parsed = null;
+  }
+
+  if (parsed?.population || parsed?.exposure) {
+    return buildPicoResponse(parsed, idea, effectiveArea, { regenerate });
+  }
+
+  const fallbackReason = !hasLLM()
+    ? 'AI is not connected — click Connect in the sidebar or set GEMINI_API_KEY / DEEPSEEK_API_KEY in .env.'
+    : llmError
+      ? summarizeLlmError(llmError)
+      : 'Unable to connect to the AI provider — using local fallback.';
+
+  const suggested = suggestTherapeuticAreaFromIdea(idea);
+  return buildPicoResponse(
+    {
+      population: idea.includes('adult') ? idea.split('.')[0] : 'Adults meeting study inclusion criteria',
+      exposure: 'Primary exposure from research idea',
+      comparator: 'Active comparator treatment',
+      outcome: 'Hard EHR-coded clinical outcome',
+      warnings: [`Generated by local fallback. ${fallbackReason}`],
+      suggestedStudyType: 'tte',
+      therapeuticAreaPrimary: suggested.primary,
+      therapeuticAreaSecondary: suggested.secondary
+    },
+    idea,
+    effectiveArea,
+    { regenerate }
+  );
+}
+
+const VALID_FIELDS = new Set(['population', 'exposure', 'comparator', 'outcome', 'timeframe']);
+
+export async function extractPicoField({ field, rawIdea, studyType, therapeuticArea, pico }) {
+  if (!VALID_FIELDS.has(field)) {
+    throw new Error(`Invalid PICO field: ${field}`);
+  }
+
+  const idea = String(rawIdea || '').trim();
+  if (!idea) {
+    throw new Error('Research idea text is required to generate a field.');
+  }
+
+  const context = [
+    `Study type: ${studyType || 'not yet selected'}`,
+    `Therapeutic area: ${therapeuticArea?.primary || 'not yet specified'}`,
+    `Current PICO: ${JSON.stringify(pico || {})}`,
+    `Research idea: ${idea}`,
+    `Generate only the ${field} field.`
+  ].join('\n');
+
+  let parsed = null;
+  try {
+    parsed = await callLLM({
+      system: `${FIELD_PROMPTS[field]}\nReturn strict JSON: { "value": "" }`,
+      user: context,
+      responseFormat: 'json'
+    });
+  } catch {
+    parsed = null;
+  }
+
+  if (parsed?.value) return { value: String(parsed.value).trim() };
+
+  const fallbacks = {
+    population: 'Adults meeting study inclusion criteria',
+    exposure: 'Primary exposure from research idea',
+    comparator: 'Active comparator treatment',
+    outcome: 'Hard EHR-coded clinical outcome',
+    timeframe: '12-month follow-up after index event'
+  };
+
+  return { value: fallbacks[field] };
+}
+
+export { hasLLM };

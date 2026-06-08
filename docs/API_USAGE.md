@@ -6,23 +6,32 @@ The app runs without any external key. In that mode the server returns fallback 
 
 ## External API
 
-Copy `.env.example` to `.env` and set:
+Copy `.env.example` to `.env` and set provider-prefixed credentials:
 
 ```bash
+# Active provider: gemini | deepseek
 LLM_PROVIDER=gemini
-LLM_API_URL=https://generativelanguage.googleapis.com/v1beta
-LLM_API_KEY=your_key_here
-LLM_MODEL=gemini-2.5-flash
+
+# Gemini
+GEMINI_API_URL=https://generativelanguage.googleapis.com/v1beta
+GEMINI_API_KEY=your_gemini_key_here
+GEMINI_MODEL=gemini-2.5-flash
+
+# DeepSeek
+DEEPSEEK_API_URL=https://api.deepseek.com/v1/chat/completions
+DEEPSEEK_API_KEY=your_deepseek_key_here
+DEEPSEEK_MODEL=deepseek-v4-flash
 ```
 
-For an OpenAI-compatible chat completions endpoint, use:
+Allowed models:
 
-```bash
-LLM_PROVIDER=openai-compatible
-LLM_API_URL=https://api.openai.com/v1/chat/completions
-LLM_API_KEY=your_key_here
-LLM_MODEL=your_model_here
-```
+- `gemini-2.5-flash`
+- `gemini-3-flash-preview`
+- `deepseek-v4-flash`
+- `deepseek-v4-pro`
+- `deepseek-chat`
+
+You can also switch models in the app sidebar under **AI provider**. Selecting a model automatically uses that provider's API key and URL.
 
 API keys stay on the server and are not sent to the browser.
 
@@ -39,5 +48,3 @@ Each response includes a `transcript` object with:
 
 - structured prompt payload
 - raw model response or fallback note
-
-For a real submission, save relevant transcripts separately and remove private data.
