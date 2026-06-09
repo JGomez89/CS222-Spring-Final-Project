@@ -1,6 +1,7 @@
 import { TopBar } from './TopBar.jsx';
 import { LeftNav } from './LeftNav.jsx';
 import { ProjectIntelPanel } from '../panel/ProjectIntelPanel.jsx';
+import { AiProviderFloatingTile } from './AiProviderFloatingTile.jsx';
 import { useProposal } from '../../context/ProposalContext.jsx';
 import { isProjectSetupConfirmed } from '../../utils/projectSetup.js';
 
@@ -29,6 +30,7 @@ export function WorkspaceShell({ children }) {
           <ProjectIntelPanel />
         </div>
       </div>
+      {!setupComplete && <AiProviderFloatingTile />}
     </div>
   );
 }

@@ -4,6 +4,7 @@ import { adaptPicoFields } from './picoAdapter.js';
 export function createInitialProjectIntel() {
   return {
     summary: null,
+    researchCorpus: null,
   checks: {
     coherency: null,
     novelty: null,

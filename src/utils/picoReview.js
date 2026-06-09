@@ -25,6 +25,25 @@ export function getFieldReview(review, field) {
   );
 }
 
+export function getActionableReviewSuggestions(review) {
+  if (!review?.fields) return [];
+
+  return PICO_REVIEW_FIELDS.flatMap((fieldKey) => {
+    const field = getFieldReview(review, fieldKey);
+    if (!field.suggestion) return [];
+
+    return [
+      {
+        fieldKey,
+        label: PICO_REVIEW_LABELS[fieldKey],
+        comment: field.comment,
+        recommendsPivot: field.recommendsPivot,
+        suggestion: field.suggestion
+      }
+    ];
+  });
+}
+
 export function hasBlockingReview(review) {
   if (!review) return true;
   if (review.compoundAim) return true;

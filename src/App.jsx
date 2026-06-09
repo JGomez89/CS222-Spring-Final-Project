@@ -1,4 +1,5 @@
 import { ProposalProvider, useProposal } from './context/ProposalContext.jsx';
+import { ProjectIntelChecksProvider } from './context/ProjectIntelChecksContext.jsx';
 import { WorkspaceShell } from './components/layout/WorkspaceShell.jsx';
 import { ToolGate } from './components/shared/ToolGate.jsx';
 import { isToolAccessible } from './utils/gates.js';
@@ -70,7 +71,9 @@ function AppContent() {
 export default function App() {
   return (
     <ProposalProvider>
-      <AppContent />
+      <ProjectIntelChecksProvider>
+        <AppContent />
+      </ProjectIntelChecksProvider>
     </ProposalProvider>
   );
 }

@@ -116,6 +116,7 @@ export function useProjectIntelChecks() {
           studyType: current.studyType,
           therapeuticArea: current.therapeuticArea,
           rawIdea: current.rawIdea,
+          existingPriorWork: current.projectIntel?.checks?.novelty?.priorWork || [],
           confidence: 'stale'
         })
       ]);

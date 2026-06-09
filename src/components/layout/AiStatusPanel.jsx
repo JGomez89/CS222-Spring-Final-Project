@@ -1,8 +1,7 @@
 import { Loader2, Plug, PlugZap, RefreshCw, RotateCcw, Unlock } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
-import { apiClient } from '../../utils/api.js';
 import { useProposal } from '../../context/ProposalContext.jsx';
 import { isGatesBypassed } from '../../utils/devBypass.js';
+import { useLlmStatus } from '../../hooks/useLlmStatus.js';
 
 const STATUS_LABELS = {
   connected: 'Connected',
@@ -22,85 +21,7 @@ export function AiStatusPanel() {
   const { state, setDevBypassGates, clearWorkspace } = useProposal();
   const gatesBypassed = isGatesBypassed(state);
   const envBypassLocked = import.meta.env.VITE_BYPASS_GATES === 'true';
-  const [status, setStatus] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-
-  const refresh = useCallback(async () => {
-    setLoading(true);
-    setError('');
-    try {
-      const data = await apiClient.getLlmStatus();
-      setStatus(data);
-    } catch (err) {
-      setError(err.message || 'Could not load AI status');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    refresh();
-  }, [refresh]);
-
-  const handleModelChange = async (event) => {
-    const model = event.target.value;
-    if (!model || model === status?.model) return;
-    setBusy(true);
-    setError('');
-    try {
-      const data = await apiClient.setLlmModel(model);
-      setStatus(data);
-    } catch (err) {
-      setError(err.message || 'Failed to change model');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleConnect = async () => {
-    setBusy(true);
-    setError('');
-    try {
-      const data = await apiClient.connectLlm();
-      setStatus(data);
-      await handleTestConnection();
-    } catch (err) {
-      setError(err.message || 'Failed to connect');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleTestConnection = async () => {
-    setBusy(true);
-    setError('');
-    try {
-      const data = await apiClient.testLlmConnection();
-      setStatus(data);
-      if (!data.testOk && data.lastError) {
-        setError(data.lastError);
-      }
-    } catch (err) {
-      setError(err.message || 'Connection test failed');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleDisconnect = async () => {
-    setBusy(true);
-    setError('');
-    try {
-      const data = await apiClient.disconnectLlm();
-      setStatus(data);
-    } catch (err) {
-      setError(err.message || 'Failed to disconnect');
-    } finally {
-      setBusy(false);
-    }
-  };
+  const { status, loading, busy, error, refresh, setModel, connect, disconnect, testConnection } = useLlmStatus();
 
   const connectionStatus = status?.connectionStatus || 'local-fallback';
   const isConnected = connectionStatus === 'connected';
@@ -199,7 +120,7 @@ export function AiStatusPanel() {
                 </span>
                 <select
                   value={status.model || ''}
-                  onChange={handleModelChange}
+                  onChange={(e) => setModel(e.target.value)}
                   disabled={busy || !status.configuredInEnv}
                   className="w-full rounded border px-2 py-1 text-[10px] disabled:opacity-50"
                   style={{ borderColor: 'var(--tnx-border)', background: 'var(--tnx-surface)', color: 'var(--tnx-text-primary)' }}
@@ -219,7 +140,7 @@ export function AiStatusPanel() {
                 {isConnected ? (
                   <button
                     type="button"
-                    onClick={handleDisconnect}
+                    onClick={disconnect}
                     disabled={busy}
                     className="inline-flex flex-1 items-center justify-center gap-1 rounded px-2 py-1.5 text-[10px] font-medium disabled:opacity-50"
                     style={{ background: 'var(--tnx-neutral-bg)', color: 'var(--tnx-text-secondary)' }}
@@ -230,7 +151,7 @@ export function AiStatusPanel() {
                 ) : (
                   <button
                     type="button"
-                    onClick={handleConnect}
+                    onClick={connect}
                     disabled={busy || !status?.configuredInEnv}
                     className="inline-flex flex-1 items-center justify-center gap-1 rounded px-2 py-1.5 text-[10px] font-medium disabled:opacity-50"
                     style={{ background: 'var(--tnx-blue-light)', color: 'var(--tnx-blue)' }}
@@ -244,7 +165,7 @@ export function AiStatusPanel() {
               {isConnected && (
                 <button
                   type="button"
-                  onClick={handleTestConnection}
+                  onClick={testConnection}
                   disabled={busy}
                   className="inline-flex w-full items-center justify-center gap-1 rounded px-2 py-1.5 text-[10px] font-medium disabled:opacity-50"
                   style={{ background: 'var(--tnx-neutral-bg)', color: 'var(--tnx-text-secondary)' }}

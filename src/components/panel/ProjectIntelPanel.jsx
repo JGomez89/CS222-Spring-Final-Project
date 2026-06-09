@@ -1,13 +1,13 @@
 import { RotateCcw } from 'lucide-react';
 import { useProposal } from '../../context/ProposalContext.jsx';
-import { useProjectIntelChecks } from '../../hooks/useProjectIntelChecks.js';
+import { useProjectIntelChecksContext } from '../../context/ProjectIntelChecksContext.jsx';
 import { ProjectSummarySection } from './ProjectSummarySection.jsx';
 import { SanityChecksSection } from './SanityChecksSection.jsx';
 import { AdvancementGate } from './AdvancementGate.jsx';
 
 export function ProjectIntelPanel() {
   const { state, updateField, setActivePhase, setProjectIntel, setTrinetxPatientN } = useProposal();
-  const { forceRunAllChecks } = useProjectIntelChecks();
+  const { forceRunAllChecks } = useProjectIntelChecksContext();
 
   if (!state.rightPanelOpen) return null;
 
@@ -64,6 +64,7 @@ export function ProjectIntelPanel() {
           activePhase={state.activePhase}
           trinetxPatientN={intel.trinetxPatientN}
           onPatientNChange={setTrinetxPatientN}
+          researchCorpus={intel.researchCorpus}
         />
       </div>
 

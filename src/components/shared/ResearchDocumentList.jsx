@@ -107,16 +107,31 @@ export function ResearchDocumentList({ documents = [], gap = null }) {
                     </ul>
                   </div>
                 )}
-                {study.pmid && (
-                  <a
-                    href={`https://pubmed.ncbi.nlm.nih.gov/${study.pmid}/`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="mt-3 inline-flex items-center gap-1 text-[10px] font-medium"
-                    style={{ color: 'var(--tnx-text-link)' }}
-                  >
-                    PMID {study.pmid} <ExternalLink size={10} />
-                  </a>
+                {(study.pmid || study.pmcid) && (
+                  <div className="mt-3 flex flex-wrap items-center gap-3">
+                    {study.pmid && (
+                      <a
+                        href={`https://pubmed.ncbi.nlm.nih.gov/${study.pmid}/`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 text-[10px] font-medium"
+                        style={{ color: 'var(--tnx-text-link)' }}
+                      >
+                        PMID {study.pmid} <ExternalLink size={10} />
+                      </a>
+                    )}
+                    {study.pmcid && (
+                      <a
+                        href={`https://www.ncbi.nlm.nih.gov/pmc/articles/${study.pmcid}/`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 text-[10px] font-medium"
+                        style={{ color: 'var(--tnx-text-link)' }}
+                      >
+                        Full text <ExternalLink size={10} />
+                      </a>
+                    )}
+                  </div>
                 )}
               </div>
             </details>

@@ -5,6 +5,53 @@ import { assessOutcomeMeasurability, CATEGORY_LABELS } from '../pivotMeasurabili
 
 const PICO_KEYS = ['population', 'exposure', 'comparator', 'outcome'];
 
+const AXIS_KEY_MAP = {
+  population: 'P',
+  exposure: 'I',
+  comparator: 'C',
+  outcome: 'O'
+};
+
+const CONFLICT_PATTERNS = [
+  { pattern: /\b(oncolog|cardio|neuro|psychiatr|dermatolog|gastro|pulmon|renal|hepat|endocrin)\w*/i, label: 'therapeutic area' }
+];
+
+function detectTextDirectionConflict(textDirection, therapeuticArea) {
+  const text = String(textDirection || '').trim();
+  if (!text) return null;
+
+  const committed = String(therapeuticArea?.primary || therapeuticArea || '').trim().toLowerCase();
+  if (!committed) return null;
+
+  for (const { pattern, label } of CONFLICT_PATTERNS) {
+    const match = text.match(pattern);
+    if (match && !committed.includes(match[0].toLowerCase().slice(0, 5))) {
+      const areaLabel = therapeuticArea?.primary || 'your committed therapeutic area';
+      return `Your direction implies leaving ${areaLabel}. Suggestions will remain within ${areaLabel}.`;
+    }
+  }
+
+  return null;
+}
+
+function detectIdenticalPivot(spec, base, pivotAxes = []) {
+  const openAxes = pivotAxes.length ? pivotAxes : PICO_KEYS;
+  const anyChange = openAxes.some(
+    (key) => String(base[key] || '').trim() !== String(spec[key] || '').trim()
+  );
+  if (!anyChange) {
+    return 'This suggestion matches your current PICO. Unpin an element or add a direction.';
+  }
+  return null;
+}
+
+function findChangedAxis(spec, base) {
+  return (
+    PICO_KEYS.find((key) => String(base[key] || '').trim() !== String(spec[key] || '').trim()) ||
+    'outcome'
+  );
+}
+
 const PIVOT_SYSTEM_PROMPT = `You help researchers find open gaps in TriNetX observational study design.
 Given pinned, soft-pinned, and pivot PICO axes, return strict JSON:
 {
@@ -22,7 +69,7 @@ Given pinned, soft-pinned, and pivot PICO axes, return strict JSON:
 }
 
 Rules:
-- Return 3-4 variants. Do not fabricate cohort sizes.
+- Return exactly 1 variant. Do not fabricate cohort sizes.
 - Each variant spec must include complete sentence-level P, I, C, O statements suitable for a research proposal — not placeholders.
 - Copy pinnedAxes (hard pins) values verbatim from input pico into spec.
 - softPinnedAxes may be rewritten for clinical coherence with upstream pivots; explain any soft-pinned changes in rationale.
@@ -32,7 +79,7 @@ Rules:
 - The gap narrative explains why the current PICO is saturated. Generate variants that address the specific hole named in remainingGap, not just reduce overlap with prior paper titles.
 - Do not modify timeframe or temporal specifications; those are handled elsewhere.
 - specificAim: one sentence stating the primary research question (also called a Specific Aim in NSF/NIH proposals) that integrates the variant's P, I, C, and O into a single testable question.
-- When customPivotPrompt is provided, at least one variant must reflect that direction while respecting pinned axes and clinical coherence.`;
+- When customPivotPrompt is provided, the variant must reflect that direction while respecting pinned axes and clinical coherence.`;
 
 function buildSpecificAim(spec = {}) {
   const population = String(spec.population || '').trim();
@@ -86,10 +133,13 @@ function normalizeVariant(
   const softPinnedChanges = detectSoftPinnedChanges(merged, base, softPinnedAxes, softPinnedValues);
   const outcomeMeasurability = assessOutcomeMeasurability(merged.outcome);
 
+  const changedKey = findChangedAxis(merged, base);
+
   return {
     id: String(variant?.id || 'v1'),
     label: String(variant?.label || 'Pivot variant').trim(),
     spec: merged,
+    changedAxis: AXIS_KEY_MAP[changedKey] || 'O',
     noveltyFlag: ['novel', 'adjacent', 'high'].includes(variant?.noveltyFlag)
       ? variant.noveltyFlag
       : 'adjacent',
@@ -137,14 +187,6 @@ const FALLBACK_PIVOT_TEXT = {
 function buildFallbackVariants(pico, pinnedAxes = [], pivotAxes = [], softPinnedAxes = [], softPinnedValues = {}) {
   const base = trimPico(pico);
   const primaryPivot = pivotAxes[0] || softPinnedAxes[0] || 'outcome';
-  const secondaryPivot =
-    pivotAxes[1] ||
-    softPinnedAxes.find((key) => key !== primaryPivot) ||
-    (primaryPivot === 'population' ? 'outcome' : 'population');
-  const tertiaryPivot =
-    ['comparator', 'outcome', 'exposure'].find(
-      (key) => key !== primaryPivot && key !== secondaryPivot && !pinnedAxes.includes(key)
-    ) || 'comparator';
 
   const makeSpec = (changes) => {
     const spec = { ...base, ...changes };
@@ -162,25 +204,6 @@ function buildFallbackVariants(pico, pinnedAxes = [], pivotAxes = [], softPinned
       noveltyFlag: 'novel',
       measurabilityFlags: ['Capturable'],
       rationale: `Rewrites the ${primaryPivot} component with a more specific, EHR-measurable definition while preserving hard-pinned axes.`
-    },
-    {
-      id: 'v2',
-      label: `Combined ${primaryPivot} + ${secondaryPivot} pivot`,
-      spec: makeSpec({
-        [primaryPivot]: FALLBACK_PIVOT_TEXT[primaryPivot](base),
-        [secondaryPivot]: FALLBACK_PIVOT_TEXT[secondaryPivot](base)
-      }),
-      noveltyFlag: 'adjacent',
-      measurabilityFlags: ['Partial'],
-      rationale: `Adjusts both ${primaryPivot} and ${secondaryPivot} to move away from saturated prior work while keeping core study intent.`
-    },
-    {
-      id: 'v3',
-      label: `Alternative ${tertiaryPivot} framing`,
-      spec: makeSpec({ [tertiaryPivot]: FALLBACK_PIVOT_TEXT[tertiaryPivot](base) }),
-      noveltyFlag: 'adjacent',
-      measurabilityFlags: ['Capturable'],
-      rationale: `Reframes ${tertiaryPivot} to differentiate from prior work while preserving the student's therapeutic focus.`
     }
   ];
 
@@ -197,7 +220,11 @@ export async function generatePivotVariants({
   studyType,
   gap,
   therapeuticArea,
-  customPivotPrompt
+  customPivotPrompt,
+  textDirection,
+  picoVersionLog,
+  noveltyScoreCurrent,
+  noveltyFailureAxes
 }) {
   const safePico = trimPico(pico);
   const safePinned = Array.isArray(pinnedAxes) ? pinnedAxes : [];
@@ -207,6 +234,12 @@ export async function generatePivotVariants({
     softPinnedValues && typeof softPinnedValues === 'object' ? softPinnedValues : {};
   const gapPayload = formatGapForPayload(gap);
   const gapText = formatGapForPrompt(gap);
+  const directionText = String(textDirection || customPivotPrompt || '').trim();
+
+  const conflictMessage = detectTextDirectionConflict(directionText, therapeuticArea);
+  if (conflictMessage) {
+    return { variants: [], conflictMessage, coherenceChecked: false };
+  }
 
   let parsed = null;
   try {
@@ -224,7 +257,13 @@ export async function generatePivotVariants({
           therapeuticArea,
           gap: gapPayload,
           gapNarrative: gapText,
-          customPivotPrompt: String(customPivotPrompt || '').trim() || undefined
+          customPivotPrompt: directionText || undefined,
+          textDirection: directionText || undefined,
+          study_type: studyType,
+          therapeutic_area_primary: therapeuticArea?.primary || therapeuticArea,
+          novelty_score_current: noveltyScoreCurrent,
+          novelty_failure_axes: noveltyFailureAxes || [],
+          pico_version_log: picoVersionLog || []
         },
         null,
         2
@@ -238,7 +277,7 @@ export async function generatePivotVariants({
   let variants;
   if (parsed?.variants?.length) {
     variants = normalizeVariants(
-      parsed.variants,
+      parsed.variants.slice(0, 1),
       safePico,
       safePinned,
       safePivot,
@@ -257,7 +296,12 @@ export async function generatePivotVariants({
 
   variants = await validatePivotCoherence(variants, safePico, therapeuticArea);
 
-  return { variants, coherenceChecked: true };
+  const identicalMessage = detectIdenticalPivot(variants[0]?.spec || {}, safePico, safePivot);
+  if (identicalMessage) {
+    return { variants: [], conflictMessage: identicalMessage, coherenceChecked: true };
+  }
+
+  return { variants, coherenceChecked: true, conflictMessage: null };
 }
 
 export { CATEGORY_LABELS };

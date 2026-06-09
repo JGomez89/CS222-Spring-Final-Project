@@ -1,5 +1,5 @@
 import { ChevronRight } from 'lucide-react';
-import { getPhaseForTool, getNextTool, normalizeToolId } from '../../data/phases.js';
+import { getNextTool, normalizeToolId } from '../../data/phases.js';
 import { getToolBlockers, isToolComplete } from '../../utils/gates.js';
 import { isGatesBypassed } from '../../utils/devBypass.js';
 import { useProposal } from '../../context/ProposalContext.jsx';
@@ -20,7 +20,6 @@ export function ToolShell({
   const bypassed = isGatesBypassed(state);
   const canContinue = isToolComplete(state, toolId) || bypassed;
   const nextTool = getNextTool(toolId);
-  const phase = getPhaseForTool(toolId);
   const blockers = canContinue ? [] : getToolBlockers(state, toolId);
 
   const handleContinue = () => {
@@ -34,22 +33,12 @@ export function ToolShell({
 
   return (
     <div className={`mx-auto ${wide ? 'max-w-6xl' : 'max-w-3xl'}`}>
-      <div
-        className="mb-4 rounded-lg px-4 py-3"
-        style={{ background: phase.bg, color: phase.text }}
-      >
-        <p className="text-[10px] font-medium uppercase tracking-wider opacity-80">Phase {phase.id}</p>
-        <h2 className="text-[15px] font-medium">{title}</h2>
-        {description && (
-          <p className="mt-1 text-[12px] leading-relaxed opacity-90">{description}</p>
-        )}
-      </div>
       {topContent && <div className="mb-4">{topContent}</div>}
       {bare ? (
         children
       ) : (
         <div
-          className="rounded-lg border p-5"
+          className="tnx-floating-tile rounded-lg border p-5"
           style={{ background: 'var(--tnx-surface)', borderColor: 'var(--tnx-border)' }}
         >
           {children}

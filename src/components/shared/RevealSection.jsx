@@ -6,7 +6,7 @@ export function RevealSection({ show, children, className = '', delayMs = 0 }) {
       className={`tnx-reveal grid ${className}`}
       style={{ animationDelay: delayMs ? `${delayMs}ms` : undefined }}
     >
-      <div className="min-h-0 overflow-hidden">{children}</div>
+      <div className="min-h-0 overflow-visible py-1">{children}</div>
     </div>
   );
 }

@@ -4,6 +4,7 @@ export const BUILDER_STAGES = ['idea', 'components-edit', 'components-refine', '
 
 export function deriveBuilderStage(state) {
   if (state.builderStage && BUILDER_STAGES.includes(state.builderStage)) {
+    if (state.builderStage === 'components-edit') return 'research';
     return state.builderStage;
   }
 
@@ -15,7 +16,7 @@ export function deriveBuilderStage(state) {
     Boolean(String(state.therapeuticArea?.primary || '').trim()) &&
     isPicoCoreComplete(state.pico, state.studyType);
 
-  if (hasComponents) return 'components-edit';
+  if (hasComponents) return 'research';
 
   return 'idea';
 }

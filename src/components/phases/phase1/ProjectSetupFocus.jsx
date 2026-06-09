@@ -1,6 +1,7 @@
 import { ChevronRight, Info, Loader2 } from 'lucide-react';
 import { THERAPEUTIC_AREAS } from '../../../data/therapeuticAreas.js';
 import { STUDY_TYPES } from '../../../data/studyTypes.js';
+import { StudyTypeTile } from '../../shared/StudyTypeTile.jsx';
 
 export function ProjectSetupFocus({
   studyTypeId,
@@ -14,8 +15,8 @@ export function ProjectSetupFocus({
   onConfirm
 }) {
   return (
-    <div className="tnx-reveal w-full max-w-xl space-y-4">
-      <section className="tnx-focus-tile">
+    <div className="tnx-reveal w-full max-w-5xl space-y-4">
+      <section className="tnx-floating-tile tnx-focus-tile">
         <h2 className="text-[13px] font-medium" style={{ color: 'var(--tnx-text-primary)' }}>
           Study setup
         </h2>
@@ -25,23 +26,14 @@ export function ProjectSetupFocus({
 
         <div className="mt-4">
           <h3 className="mb-3 text-[12px] font-medium">Study type</h3>
-          <div className="grid gap-2 sm:grid-cols-2">
+          <div className="grid grid-cols-3 gap-3">
             {STUDY_TYPES.map((type) => (
-              <button
+              <StudyTypeTile
                 key={type.id}
-                type="button"
-                onClick={() => onStudyTypeSelect(type.id)}
-                className="rounded border p-2.5 text-left"
-                style={{
-                  borderColor: studyTypeId === type.id ? 'var(--tnx-blue)' : 'var(--tnx-border)',
-                  background: studyTypeId === type.id ? 'var(--tnx-blue-light)' : 'var(--tnx-surface)'
-                }}
-              >
-                <p className="text-[11px] font-medium">{type.name}</p>
-                <p className="mt-0.5 text-[10px]" style={{ color: 'var(--tnx-text-muted)' }}>
-                  {type.trinetxFunction} · PSM {type.psmRequired ? 'required' : 'optional'}
-                </p>
-              </button>
+                type={type}
+                selected={studyTypeId === type.id}
+                onSelect={onStudyTypeSelect}
+              />
             ))}
           </div>
         </div>
@@ -89,7 +81,7 @@ export function ProjectSetupFocus({
         </div>
       </section>
 
-      <section className="tnx-focus-tile">
+      <section className="tnx-floating-tile tnx-focus-tile">
         <h2 className="text-[13px] font-medium" style={{ color: 'var(--tnx-text-primary)' }}>
           Your project idea
         </h2>

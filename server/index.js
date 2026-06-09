@@ -7,10 +7,11 @@ import { classifyConfounders } from './agents/confounderAgent.js';
 import { generateDiagram } from './agents/diagramAgent.js';
 import { estimateFeasibility } from './agents/feasibilityAgent.js';
 import { assessMeasurability } from './agents/measurabilityAgent.js';
-import { checkNovelty } from './agents/noveltyAgent.js';
+import { checkNovelty, researchNovelty, refilterAndSynthesize, PaperCacheMissError } from './agents/noveltyAgent.js';
 import { extractPico, extractPicoField } from './agents/picoAgent.js';
 import { reviewPico } from './agents/picoReviewAgent.js';
 import { generatePivotVariants } from './agents/pivotAgent.js';
+import { previewPivot } from './agents/pivotPreviewAgent.js';
 import { suggestPivotPrompt } from './agents/pivotPromptAgent.js';
 import {
   generateBackground,
@@ -23,7 +24,7 @@ import { runCoherencyCheck } from './agents/coherencyAgent.js';
 import { runCodeValidityCheck } from './agents/codeValidityAgent.js';
 import { runRarityEstimate } from './agents/rarityAgent.js';
 import { generatePanelSummary } from './agents/panelSummaryAgent.js';
-import { adaptNoveltyCheck } from './panel/adaptNovelty.js';
+import { adaptNoveltyCheck, adaptNoveltyFromRaw } from './panel/adaptNovelty.js';
 import { computeDesignReadiness } from './panel/designReadiness.js';
 import { adaptRubricCheck } from './panel/adaptRubric.js';
 import { runSpecificityCheck } from './agents/specificityAgent.js';
@@ -138,6 +139,53 @@ app.post('/api/novelty/check', async (request, response) => {
   }
 });
 
+app.post('/api/novelty/research', async (request, response) => {
+  try {
+    const body = request.body || {};
+    const result = await researchNovelty(body);
+    if (result.llmFallback) {
+      response.json({
+        researchRunId: result.researchRunId,
+        retrievedPapers: result.retrievedPapers,
+        filteredPapers: result.filteredPapers,
+        retrieval: result.retrieval,
+        llmFallback: true
+      });
+      return;
+    }
+    response.json({
+      researchRunId: result.researchRunId,
+      retrievedPapers: result.retrievedPapers,
+      filteredPapers: result.filteredPapers,
+      retrieval: result.retrieval
+    });
+  } catch (error) {
+    response.status(500).json({ error: 'Novelty research failed.', detail: error.message });
+  }
+});
+
+app.post('/api/novelty/synthesize', async (request, response) => {
+  try {
+    const body = request.body || {};
+    const { filteredPapers, pmids, ...rest } = body;
+    const result = await refilterAndSynthesize({
+      ...rest,
+      pmids,
+      filteredPapers
+    });
+    response.json(result);
+  } catch (error) {
+    if (error instanceof PaperCacheMissError) {
+      response.status(400).json({
+        error: error.message,
+        missingPmids: error.missingPmids
+      });
+      return;
+    }
+    response.status(500).json({ error: 'Novelty synthesis failed.', detail: error.message });
+  }
+});
+
 app.post('/api/feasibility/estimate', async (request, response) => {
   try {
     response.json(await estimateFeasibility(request.body || {}));
@@ -151,6 +199,14 @@ app.post('/api/pivot/generate', async (request, response) => {
     response.json(await generatePivotVariants(request.body || {}));
   } catch (error) {
     response.status(500).json({ error: 'Pivot generation failed.', detail: error.message });
+  }
+});
+
+app.post('/api/pivot/preview', async (request, response) => {
+  try {
+    response.json(await previewPivot(request.body || {}));
+  } catch (error) {
+    response.status(500).json({ error: 'Pivot preview failed.', detail: error.message });
   }
 });
 
@@ -282,6 +338,28 @@ app.post('/api/panel/checks/novelty', async (request, response) => {
     response.json(result);
   } catch (error) {
     response.status(500).json({ error: 'Novelty check failed.', detail: error.message });
+  }
+});
+
+app.post('/api/panel/checks/novelty/synthesize', async (request, response) => {
+  try {
+    const { confidence, filteredPapers, pmids, ...rest } = request.body || {};
+    const raw = await refilterAndSynthesize({
+      ...rest,
+      pmids,
+      filteredPapers
+    });
+    const result = adaptNoveltyFromRaw(raw, { confidence: confidence || 'live' });
+    response.json(result);
+  } catch (error) {
+    if (error instanceof PaperCacheMissError) {
+      response.status(400).json({
+        error: error.message,
+        missingPmids: error.missingPmids
+      });
+      return;
+    }
+    response.status(500).json({ error: 'Novelty synthesis failed.', detail: error.message });
   }
 });
 

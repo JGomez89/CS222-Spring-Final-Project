@@ -7,6 +7,26 @@ const AXIS_LABELS = {
   outcome: 'Outcome'
 };
 
+export function clonePivotAxes(pivotAxes, axisKeys = PICO_CASCADE) {
+  return axisKeys.reduce((acc, key) => {
+    const axis = pivotAxes?.[key] || { pinned: false, softPinned: false, value: '' };
+    acc[key] = { ...axis };
+    return acc;
+  }, {});
+}
+
+export function unpinAllPivotAxes(pivotAxes, pico = {}, axisKeys = PICO_CASCADE) {
+  return axisKeys.reduce((acc, key) => {
+    acc[key] = {
+      ...pivotAxes[key],
+      pinned: false,
+      softPinned: false,
+      value: pico[key] || pivotAxes[key]?.value || ''
+    };
+    return acc;
+  }, { ...pivotAxes });
+}
+
 export function applyPivotToggle(pivotAxes, axis, picoValue) {
   const current = pivotAxes[axis] || { pinned: true, softPinned: false, value: '' };
   const willPivot = current.pinned !== false;
@@ -59,4 +79,27 @@ export function splitPivotAxes(pivotAxes, axisKeys = PICO_CASCADE) {
   const openPivotAxes = axisKeys.filter((k) => !pivotAxes[k]?.pinned);
 
   return { pinnedAxes, softPinnedAxes, pivotAxes: openPivotAxes };
+}
+
+export function persistPreviewPinsToPivotAxes({
+  previewPivotAxes,
+  previewBaselinePico,
+  committedPico,
+  axisKeys = PICO_CASCADE
+}) {
+  if (!previewPivotAxes) return null;
+
+  return axisKeys.reduce((acc, key) => {
+    const previewPinned = previewPivotAxes[key]?.pinned === true;
+    const committedValue = String(committedPico?.[key] ?? '').trim();
+    const baselineValue = String(previewBaselinePico?.[key] ?? '').trim();
+    const persistBluePin = previewPinned && committedValue === baselineValue;
+
+    acc[key] = {
+      pinned: persistBluePin,
+      softPinned: false,
+      value: committedPico?.[key] ?? ''
+    };
+    return acc;
+  }, {});
 }

@@ -1,6 +1,16 @@
 import { CheckRow } from './CheckRow.jsx';
 import { SpecificityDimensionList } from './SpecificityDimensionList.jsx';
 import { TemporalSpecificityRow } from './TemporalSpecificityRow.jsx';
+import { isResearchStale } from '../../utils/noveltyInvalidation.js';
+
+function deriveNoveltyDisplayConfidence(novelty, researchCorpus) {
+  if (!novelty) return null;
+  if (novelty.confidence === 'stale') return 'stale';
+  if (novelty.retrieval?.status === 'llm_fallback') return 'stale';
+  if (!researchCorpus?.pmids?.length) return 'stale';
+  if (isResearchStale(researchCorpus.retrievedAt)) return 'stale';
+  return 'live';
+}
 
 export function FeasibilityLayers({ feasibility, trinetxPatientN, onPatientNChange }) {
   const layers = feasibility?.layers || {};
@@ -55,7 +65,8 @@ export function SanityChecksSection({
   checksRunning,
   activePhase,
   trinetxPatientN,
-  onPatientNChange
+  onPatientNChange,
+  researchCorpus = null
 }) {
   const coherency = checks.coherency;
   const specificity = checks.specificity;
@@ -64,6 +75,7 @@ export function SanityChecksSection({
   const designReadiness = checks.designReadiness;
   const temporalSpecificity = checks.temporalSpecificity;
   const rubric = checks.rubric;
+  const noveltyConfidence = deriveNoveltyDisplayConfidence(novelty, researchCorpus);
 
   return (
     <section className="px-3 py-3 space-y-2">
@@ -88,9 +100,21 @@ export function SanityChecksSection({
       <CheckRow id="novelty" label="Novelty" status={novelty?.status} running={checksRunning?.slow}>
         {novelty && (
           <>
-            {novelty.confidence === 'stale' && (
+            {noveltyConfidence === 'stale' && (
               <p className="mb-2" style={{ color: 'var(--tnx-warn-text)' }}>
-                Novelty estimated from training data — re-run novelty agent in Phase 1 before advancing.
+                {novelty.confidence === 'stale'
+                  ? 'Novelty estimated from training data — re-run novelty agent in Phase 1 before advancing.'
+                  : 'Literature search is stale or missing — re-run Search prior work in Phase 1 before advancing.'}
+              </p>
+            )}
+            {noveltyConfidence === 'live' && researchCorpus?.retrievedAt && (
+              <p className="mb-2 text-[10px]" style={{ color: 'var(--tnx-text-muted)' }}>
+                PubMed search: {new Date(researchCorpus.retrievedAt).toLocaleString()}
+              </p>
+            )}
+            {novelty.retrieval?.status === 'llm_fallback' && (
+              <p className="mb-2" style={{ color: 'var(--tnx-warn-text)' }}>
+                Live PubMed retrieval unavailable — citations are AI-generated and unverified.
               </p>
             )}
             <p>{novelty.papersFound} closely matching papers</p>

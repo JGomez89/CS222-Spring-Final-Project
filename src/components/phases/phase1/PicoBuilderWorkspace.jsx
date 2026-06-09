@@ -1,45 +1,45 @@
-import { ChevronRight, Loader2, RefreshCw, Search, Shuffle, Sparkles } from 'lucide-react';
+import { Loader2, Lock, RefreshCw, Search, Sparkles } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { STUDY_TYPES } from '../../../data/studyTypes.js';
 import { useProposal } from '../../../context/ProposalContext.jsx';
 import { ToolShell } from '../../shared/ToolShell.jsx';
 import { SectionTile } from '../../shared/SectionTile.jsx';
-import { MorphPanel, RevealSection } from '../../shared/RevealSection.jsx';
+import { RevealSection } from '../../shared/RevealSection.jsx';
 import { GapStatementFields } from '../../shared/GapStatementFields.jsx';
 import { ResearchDocumentList } from '../../shared/ResearchDocumentList.jsx';
 import { PicoReviewTile } from '../../shared/PicoReviewTile.jsx';
-import { PivotVariantStepper } from '../../shared/PivotVariantStepper.jsx';
+import { StudyDesignFooter } from '../../shared/pivot/StudyDesignFooter.jsx';
+import { usePivotPreview } from '../../../hooks/usePivotPreview.js';
+import { FocusResearchQuestion } from '../../shared/FocusResearchQuestion.jsx';
 import { apiClient } from '../../../utils/api.js';
 import { deriveBuilderStage, isRefineStage, showResearchStage } from '../../../utils/builderStage.js';
 import { isProjectSetupConfirmed, isProjectSetupReady } from '../../../utils/projectSetup.js';
 import { ProjectSetupFocus } from './ProjectSetupFocus.jsx';
-import { createEmptyGap, gapFromApiResult } from '../../../utils/gapStatement.js';
+import { gapFromApiResult } from '../../../utils/gapStatement.js';
 import { getStudyType } from '../../../data/studyTypes.js';
 import { formatTherapeuticAreaLabel } from '../../../data/therapeuticAreas.js';
+import { variantToSuggestion, picoToValues, valuesToPico } from '../../../utils/pivotAdapters.js';
 import {
-  getPicoBlockers,
-  getPicoHelperText,
-  getPicoRequirements,
+  appendVersionLogEntry,
+  createVersionEntry,
+  loadVersionLog,
+  saveVersionLog,
+  versionLogKey
+} from '../../../utils/pivotVersionLog.js';
+import {
   getPicoValidationWarnings,
-  getRequirementBadge,
-  isOptionalEmptyPicoField,
-  isPicoCoreComplete
+  isOptionalEmptyPicoField
 } from '../../../utils/picoRequirements.js';
 import { hasCompoundQuestion } from '../../../utils/gates.js';
-import { isGatesBypassed } from '../../../utils/devBypass.js';
+import { applyPivotToggle, PICO_CASCADE, persistPreviewPinsToPivotAxes, splitPivotAxes } from '../../../utils/pivotCascade.js';
+import { getActionableReviewSuggestions } from '../../../utils/picoReview.js';
 import {
-  applyPivotToggle,
-  buildCascadeWarning,
-  PICO_CASCADE,
-  splitPivotAxes
-} from '../../../utils/pivotCascade.js';
+  shouldForceNoveltyResearch,
+  shouldReSynthesizeOnly,
+  getChangedPicoFields
+} from '../../../utils/noveltyInvalidation.js';
 
-const PICO_FIELDS = [
-  ['population', 'Population (P)'],
-  ['exposure', 'Intervention / Exposure (I)'],
-  ['comparator', 'Comparator (C)'],
-  ['outcome', 'Outcome (O)']
-];
+const SYNTHESIS_DEBOUNCE_MS = 800;
 
 const PIVOT_COMPONENTS = [
   { key: 'population', label: 'Population', badge: 'P' },
@@ -52,37 +52,6 @@ const DESCRIPTOR_PICO_ORDER = ['population', 'comparator', 'exposure', 'outcome'
 const FLAG_LABELS = { high: '🔴 High overlap', adjacent: '🟡 Adjacent', novel: '🟢 Novel space' };
 
 const picoComponentByKey = Object.fromEntries(PIVOT_COMPONENTS.map((item) => [item.key, item]));
-
-function picoFieldChanged(baseline, display, key) {
-  return String(baseline?.[key] || '').trim() !== String(display?.[key] || '').trim();
-}
-
-function isVariantFieldChanged(comparePico, displayPico, key, activeVariant) {
-  if (picoFieldChanged(comparePico, displayPico, key)) return true;
-  return (activeVariant?.softPinnedChanges || []).includes(key);
-}
-
-function resolveDisplayPico(activeVariantIndex, pivotCandidates, currentPico) {
-  if (activeVariantIndex <= 0) return currentPico;
-  const variant = pivotCandidates[activeVariantIndex - 1];
-  return variant?.spec || currentPico;
-}
-
-function RequirementBadge({ requirement }) {
-  const label = getRequirementBadge(requirement);
-  const style =
-    requirement === 'optional'
-      ? { background: 'var(--tnx-neutral-bg)', color: 'var(--tnx-text-muted)' }
-      : requirement === 'recommended'
-        ? { background: 'var(--tnx-warn-bg)', color: 'var(--tnx-warn-text)' }
-        : { background: 'var(--tnx-blue-light)', color: 'var(--tnx-blue)' };
-
-  return (
-    <span className="rounded px-1.5 py-0.5 text-[9px] font-medium uppercase tracking-wide" style={style}>
-      {label}
-    </span>
-  );
-}
 
 function collectPicoWarnings({ rawIdea, pico, studyTypeId, extraWarnings = [] }) {
   const next = [...extraWarnings];
@@ -134,43 +103,26 @@ function StudyTypeChangeModal({ onConfirm, onCancel }) {
   );
 }
 
-function ApplyVariantModal({ variant, onConfirm, onCancel }) {
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ background: 'rgba(0, 0, 0, 0.4)' }}>
-      <div className="w-full max-w-md rounded border p-4 shadow-lg" style={{ borderColor: 'var(--tnx-border)', background: 'var(--tnx-surface)' }}>
-        <h4 className="text-[13px] font-medium" style={{ color: 'var(--tnx-text-primary)' }}>Apply pivot variant?</h4>
-        <p className="mt-2 text-[11px] leading-relaxed" style={{ color: 'var(--tnx-text-secondary)' }}>
-          Applying &ldquo;{variant.label}&rdquo; will clear your prior work search, gap statement, and PICO Reviewer results. You&apos;ll need to re-run these steps. Continue?
-        </p>
-        <div className="mt-4 flex justify-end gap-2">
-          <button type="button" onClick={onCancel} className="rounded px-3 py-1.5 text-[11px] font-medium" style={{ background: 'var(--tnx-neutral-bg)', color: 'var(--tnx-text-secondary)' }}>Cancel</button>
-          <button type="button" onClick={onConfirm} className="rounded px-3 py-1.5 text-[11px] font-medium" style={{ background: 'var(--tnx-blue)', color: 'var(--tnx-blue-text)' }}>Continue</button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function SyncNotice({ message }) {
-  return (
-    <div
-      className="mb-3 flex items-start gap-2 rounded border px-2.5 py-2 text-[10px] leading-relaxed"
-      style={{ borderColor: 'var(--tnx-warn-border)', background: 'var(--tnx-warn-bg)', color: 'var(--tnx-warn-text)' }}
-    >
-      <RefreshCw size={12} className="mt-0.5 shrink-0" />
-      <span>{message}</span>
-    </div>
-  );
-}
-
-function StudyTypeCell({ studyTypeId }) {
+function StudyTypeCell({ studyTypeId, locked = false }) {
   const studyType = getStudyType(studyTypeId);
   return (
-    <div className="rounded border px-2.5 py-2" style={{ borderColor: 'var(--tnx-border)', background: 'var(--tnx-neutral-bg)' }}>
-      <p className="text-[9px] font-medium uppercase tracking-wide" style={{ color: 'var(--tnx-text-muted)' }}>Study type</p>
-      <p className="mt-0.5 text-[11px] font-medium" style={{ color: 'var(--tnx-text-primary)' }}>{studyType?.name || 'Not selected'}</p>
+    <div className={`rounded border px-2.5 py-2 ${locked ? 'tnx-locked-context-summary__cell' : ''}`}
+      style={locked ? undefined : { borderColor: 'var(--tnx-border)', background: 'var(--tnx-neutral-bg)' }}
+    >
+      <p
+        className="text-[9px] font-medium uppercase tracking-wide"
+        style={locked ? undefined : { color: 'var(--tnx-text-muted)' }}
+      >
+        Study type
+      </p>
+      <p
+        className="mt-0.5 text-[11px] font-medium"
+        style={locked ? undefined : { color: 'var(--tnx-text-primary)' }}
+      >
+        {studyType?.name || 'Not selected'}
+      </p>
       {studyType && (
-        <p className="mt-0.5 text-[10px]" style={{ color: 'var(--tnx-text-muted)' }}>
+        <p className="mt-0.5 text-[10px]" style={locked ? undefined : { color: 'var(--tnx-text-muted)' }}>
           {studyType.trinetxFunction} · PSM {studyType.psmRequired ? 'required' : 'optional'}
         </p>
       )}
@@ -178,140 +130,103 @@ function StudyTypeCell({ studyTypeId }) {
   );
 }
 
-function TherapeuticAreaCell({ therapeuticArea }) {
+function TherapeuticAreaCell({ therapeuticArea, locked = false }) {
   const areaLabel = formatTherapeuticAreaLabel(therapeuticArea?.primary, therapeuticArea?.secondary);
   return (
-    <div className="rounded border px-2.5 py-2" style={{ borderColor: 'var(--tnx-border)', background: 'var(--tnx-neutral-bg)' }}>
-      <p className="text-[9px] font-medium uppercase tracking-wide" style={{ color: 'var(--tnx-text-muted)' }}>Therapeutic area</p>
-      <p className="mt-0.5 text-[11px] font-medium" style={{ color: 'var(--tnx-text-primary)' }}>{areaLabel || 'Not selected'}</p>
+    <div className={`rounded border px-2.5 py-2 ${locked ? 'tnx-locked-context-summary__cell' : ''}`}
+      style={locked ? undefined : { borderColor: 'var(--tnx-border)', background: 'var(--tnx-neutral-bg)' }}
+    >
+      <p
+        className="text-[9px] font-medium uppercase tracking-wide"
+        style={locked ? undefined : { color: 'var(--tnx-text-muted)' }}
+      >
+        Therapeutic area
+      </p>
+      <p
+        className="mt-0.5 text-[11px] font-medium"
+        style={locked ? undefined : { color: 'var(--tnx-text-primary)' }}
+      >
+        {areaLabel || 'Not selected'}
+      </p>
     </div>
   );
 }
 
-function ProjectContextSummary({ rawIdea, studyTypeId, therapeuticArea, summaryRef }) {
+function ProjectContextSummary({ studyTypeId, therapeuticArea }) {
   return (
-    <section
-      ref={summaryRef}
-      className="rounded-lg border p-4"
-      style={{ background: 'var(--tnx-surface)', borderColor: 'var(--tnx-border)' }}
-    >
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-        <StudyTypeCell studyTypeId={studyTypeId} />
-        <TherapeuticAreaCell therapeuticArea={therapeuticArea} />
+    <section className="tnx-locked-context-summary rounded-lg p-4">
+      <div className="mb-3 flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-wide">
+        <Lock size={11} className="opacity-80" aria-hidden="true" />
+        <span className="opacity-80">Locked project setup</span>
       </div>
-      {rawIdea.trim() && (
-        <p
-          className="mt-3 rounded border px-3 py-2 text-[12px] leading-relaxed"
-          style={{
-            borderColor: 'var(--tnx-border-light)',
-            background: 'var(--tnx-neutral-bg)',
-            color: 'var(--tnx-text-primary)'
-          }}
-        >
-          {rawIdea.trim()}
-        </p>
-      )}
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <StudyTypeCell studyTypeId={studyTypeId} locked />
+        <TherapeuticAreaCell therapeuticArea={therapeuticArea} locked />
+      </div>
     </section>
   );
 }
 
 function StudyComponentsRefine({
   displayPico,
-  comparePico,
+  baselinePico,
+  rawIdea,
+  projectSummary,
+  summaryRefreshing,
+  focusQuestionRef,
   pivotAxes,
   studyType,
   picoReview,
   hasSearchResults,
   pivotNeedsRefresh,
-  previewMode,
-  cascadeWarning,
-  pivotLoading,
-  canGeneratePivot,
-  pivotGenerateHint,
-  pivotCandidates,
-  activeVariantIndex,
-  activeVariant,
-  customPivotPrompt,
-  onCustomPivotPromptChange,
-  canSuggestPivotPrompt,
-  suggestPivotPromptHint,
-  suggestingPivotPrompt,
-  onSuggestCustomPivotPrompt,
-  noveltyFlag,
-  onGeneratePivot,
-  onVariantIndexChange,
-  onApplyVariant,
+  pivotPreviewActive,
+  pivotChangedKeys,
+  noveltyVerdict,
   onTogglePivot,
   onSave
 }) {
   return (
     <div className="w-full">
-      {cascadeWarning && (
-        <div className="mb-3">
-          <SyncNotice message={cascadeWarning} />
-        </div>
-      )}
-      <div className={`mb-3 grid grid-cols-1 gap-2 sm:grid-cols-2 ${pivotNeedsRefresh && !previewMode ? 'opacity-80' : ''}`}>
+      <FocusResearchQuestion
+        displayPico={displayPico}
+        rawIdea={rawIdea}
+        summary={projectSummary}
+        summaryLoading={summaryRefreshing}
+        scrollRef={focusQuestionRef}
+      />
+      <div
+        className={`mb-3 grid grid-cols-1 gap-2 sm:grid-cols-2 ${pivotNeedsRefresh && !pivotPreviewActive ? 'opacity-80' : ''}`}
+      >
         {DESCRIPTOR_PICO_ORDER.map((key) => {
           const { label, badge } = picoComponentByKey[key];
-          const isPivot = !previewMode && pivotAxes[key]?.pinned === true;
-          const softPinned = !previewMode && pivotAxes[key]?.softPinned === true;
+          const isPivot = pivotAxes[key]?.pinned === true;
+          const softPinned = !pivotPreviewActive && pivotAxes[key]?.softPinned === true;
           const optionalEmpty = isOptionalEmptyPicoField(key, displayPico, studyType);
-          const changed = previewMode && isVariantFieldChanged(comparePico, displayPico, key, activeVariant);
+          const changed = pivotPreviewActive && pivotChangedKeys.includes(key);
           return (
             <PicoReviewTile
-              key={`${activeVariantIndex}-${key}`}
+              key={`${pivotPreviewActive ? 'preview' : 'current'}-${key}`}
               fieldKey={key}
               label={label}
               badge={badge}
               value={displayPico[key]}
-              review={hasSearchResults && !previewMode ? picoReview : null}
+              review={hasSearchResults && !pivotPreviewActive ? picoReview : null}
               studyTypeId={studyType}
               isPivot={isPivot}
               softPinned={softPinned}
               optionalEmpty={optionalEmpty}
-              previewMode={previewMode}
+              previewMode={pivotPreviewActive}
               fieldChanged={changed}
+              baselineValue={baselinePico?.[key]}
               onTogglePivot={() => onTogglePivot(key)}
               onSave={onSave}
             />
           );
         })}
       </div>
-      <PivotVariantStepper
-        pivotCandidates={pivotCandidates}
-        activeVariantIndex={activeVariantIndex}
-        customPivotPrompt={customPivotPrompt}
-        onCustomPivotPromptChange={onCustomPivotPromptChange}
-        onVariantIndexChange={onVariantIndexChange}
-        onApplyVariant={onApplyVariant}
-        pivotAxes={pivotAxes}
-        canSuggestPivotPrompt={canSuggestPivotPrompt}
-        suggestPivotPromptHint={suggestPivotPromptHint}
-        suggestingPivotPrompt={suggestingPivotPrompt}
-        onSuggestCustomPivotPrompt={onSuggestCustomPivotPrompt}
-        onTogglePivotAxis={onTogglePivot}
-      />
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          onClick={onGeneratePivot}
-          disabled={pivotLoading || !canGeneratePivot}
-          title={pivotGenerateHint}
-          className="inline-flex items-center gap-2 rounded px-3 py-2 text-[12px] font-medium disabled:cursor-not-allowed"
-          style={{
-            background: !canGeneratePivot ? 'var(--tnx-neutral-bg)' : pivotNeedsRefresh ? 'var(--tnx-warn-bg)' : 'var(--tnx-blue)',
-            color: !canGeneratePivot ? 'var(--tnx-text-muted)' : pivotNeedsRefresh ? 'var(--tnx-warn-text)' : 'var(--tnx-blue-text)',
-            border: !canGeneratePivot ? '1px solid var(--tnx-border)' : pivotNeedsRefresh ? '1px solid var(--tnx-warn-border)' : 'none'
-          }}
-        >
-          {pivotLoading ? <Loader2 size={14} className="animate-spin" /> : <Shuffle size={14} />}
-          Generate pivot variants
-        </button>
-      </div>
-      {noveltyFlag === 'high' && !pivotCandidates.length && (
-        <p className="mb-3 rounded px-2 py-1.5 text-[11px]" style={{ background: 'var(--tnx-warn-bg)', color: 'var(--tnx-warn-text)' }}>
-          High overlap detected — consider pivoting one or more components before continuing.
+      {noveltyVerdict === 'fail' && !pivotPreviewActive && (
+        <p className="mt-3 rounded px-2 py-1.5 text-[11px]" style={{ background: 'var(--tnx-warn-bg)', color: 'var(--tnx-warn-text)' }}>
+          High overlap detected — use Pivot to explore alternative directions.
         </p>
       )}
     </div>
@@ -325,61 +240,51 @@ export function PicoBuilderWorkspace() {
   const setBuilderStage = (stage) => updateField('builderStage', stage);
 
   const [extractingAll, setExtractingAll] = useState(false);
-  const [fieldLoading, setFieldLoading] = useState({});
   const [error, setError] = useState('');
-  const [editBlockers, setEditBlockers] = useState([]);
   const [pendingStudyType, setPendingStudyType] = useState(null);
-  const [noveltyLoading, setNoveltyLoading] = useState(false);
-  const [pivotLoading, setPivotLoading] = useState(false);
+  const [researchLoading, setResearchLoading] = useState(false);
+  const [synthesisLoading, setSynthesisLoading] = useState(false);
   const [pivotNeedsRefresh, setPivotNeedsRefresh] = useState(false);
   const [researchNeedsRefresh, setResearchNeedsRefresh] = useState(false);
-  const [pendingVariant, setPendingVariant] = useState(null);
-  const [customPivotPrompt, setCustomPivotPrompt] = useState('');
-  const [suggestingPivotPrompt, setSuggestingPivotPrompt] = useState(false);
+  const [synthesisNeedsRefresh, setSynthesisNeedsRefresh] = useState(false);
+  const [preSynthesisDocuments, setPreSynthesisDocuments] = useState([]);
+  const [researchRetrievalMeta, setResearchRetrievalMeta] = useState(null);
+  const [committingPivot, setCommittingPivot] = useState(false);
+  const [versionLog, setVersionLog] = useState([]);
+  const studyDesignRef = useRef(null);
+  const pivotButtonRef = useRef(null);
 
-  const requirements = getPicoRequirements(state.studyType);
   const noveltyCheck = state.projectIntel?.checks?.novelty;
   const priorWork = noveltyCheck?.priorWork || [];
-  const pivotCandidates = state.pivotCandidates || [];
+  const currentNoveltyScore = noveltyCheck?.noveltyScore ?? null;
+  const saturatedAxes = noveltyCheck?.saturatedAxes || [];
+  const noveltyVerdict = noveltyCheck?.status === 'fail' ? 'fail' : 'pass';
+  const versionLogStorageKey = versionLogKey({
+    studyType: state.studyType,
+    therapeuticArea: state.therapeuticArea,
+    rawIdea: state.rawIdea
+  });
 
-  const rawVariantIndex = state.activeVariantIndex ?? 0;
-  const activeVariantIndex =
-    pivotCandidates.length > 0
-      ? Math.min(Math.max(rawVariantIndex, 0), pivotCandidates.length)
-      : 0;
-  const setActiveVariantIndex = (index) => updateField('activeVariantIndex', index);
   const noveltyFlag =
     noveltyCheck?.status === 'fail' ? 'high' : noveltyCheck?.status === 'warn' ? 'adjacent' : noveltyCheck ? 'novel' : null;
   const axisKeys = PICO_CASCADE;
   const hasSearchResults = priorWork.length > 0;
-  const hasPivotSelection = axisKeys.some((key) => state.pivotAxes[key]?.pinned === false);
+  const hasPreSynthesisDocs = preSynthesisDocuments.length > 0;
+  const displayDocuments = hasSearchResults ? priorWork : preSynthesisDocuments;
+  const retrievalMeta = noveltyCheck?.retrieval || researchRetrievalMeta;
   const hasRunPriorWorkSearch = Boolean(noveltyCheck);
-  const canGeneratePivot = hasPivotSelection && hasRunPriorWorkSearch;
-  const canSuggestPivotPrompt = hasRunPriorWorkSearch;
-  const suggestPivotPromptHint = !hasRunPriorWorkSearch
-    ? 'Search prior work first to enable AI pivot direction suggestions'
-    : undefined;
-  const pivotGenerateHint = !hasRunPriorWorkSearch
-    ? 'Search prior work before generating pivot variants'
-    : !hasPivotSelection
-      ? 'Mark at least one PICO component for pivot first'
-      : undefined;
-  const pivotedAxis = axisKeys.find((key) => state.pivotAxes[key]?.pinned === false);
-  const cascadeWarning = pivotedAxis ? buildCascadeWarning(state.pivotAxes, pivotedAxis) : '';
-  const previewMode = activeVariantIndex > 0 && pivotCandidates.length > 0;
-  const activeVariant = previewMode ? pivotCandidates[activeVariantIndex - 1] : null;
-  const comparePico = state.pivotBaselinePico || state.pico;
-  const displayPico = resolveDisplayPico(activeVariantIndex, pivotCandidates, state.pico);
-
+  const projectSummary = state.projectIntel?.summary || null;
+  const summaryRefreshing = Boolean(state.projectIntel?.checksRunning?.fast);
   const setupReady = isProjectSetupReady(state);
   const setupConfirmed = isProjectSetupConfirmed(state);
-  const showComponentsEdit = builderStage === 'components-edit';
   const showRefine = isRefineStage(builderStage);
   const showResearch = showResearchStage(builderStage);
 
-  const contextSummaryRef = useRef(null);
+  const focusQuestionRef = useRef(null);
   const prevSetupConfirmedRef = useRef(setupConfirmed);
   const autoExtractRef = useRef(false);
+  const synthesizeTimerRef = useRef(null);
+  const researchCorpus = state.projectIntel?.researchCorpus;
 
   const applyWarnings = (pico, extraWarnings = [], studyTypeId = state.studyType) => {
     updateField('picoWarnings', collectPicoWarnings({ rawIdea: state.rawIdea, pico, studyTypeId, extraWarnings }));
@@ -408,12 +313,6 @@ export function PicoBuilderWorkspace() {
     }
   };
 
-  const handlePicoChange = (key, value) => {
-    const nextPico = { ...state.pico, [key]: value };
-    updatePico({ [key]: value });
-    applyWarnings(nextPico);
-  };
-
   const extractAll = async () => {
     const idea = state.rawIdea.trim();
     if (!idea) {
@@ -425,7 +324,12 @@ export function PicoBuilderWorkspace() {
     updateField('picoWarnings', []);
     updatePico({ population: '', exposure: '', comparator: '', outcome: '' });
     try {
-      const result = await apiClient.extractPico({ rawIdea: idea, regenerate: true });
+      const result = await apiClient.extractPico({
+        rawIdea: idea,
+        studyType: state.studyType,
+        therapeuticArea: state.therapeuticArea,
+        regenerate: true
+      });
       const nextPico = {
         population: result.population || '',
         exposure: result.exposure || '',
@@ -449,7 +353,16 @@ export function PicoBuilderWorkspace() {
         }
       }
       applyWarnings(nextPico, result.warnings || [], nextStudyType);
-      setBuilderStage('components-edit');
+      const existingLog = loadVersionLog(versionLogStorageKey);
+      if (!existingLog.length) {
+        const initialEntry = createVersionEntry({
+          pico: picoToValues(nextPico),
+          noveltyScore: null,
+          tag: 'initial'
+        });
+        persistVersionLog([initialEntry]);
+      }
+      setBuilderStage('research');
     } catch (err) {
       setError(err.message || 'Extraction failed');
     } finally {
@@ -475,50 +388,157 @@ export function PicoBuilderWorkspace() {
 
   useEffect(() => {
     if (!prevSetupConfirmedRef.current && setupConfirmed) {
-      contextSummaryRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      focusQuestionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
     prevSetupConfirmedRef.current = setupConfirmed;
   }, [setupConfirmed]);
 
-  const generateField = async (field) => {
-    if (!state.rawIdea.trim()) {
-      setError('Enter your research idea first.');
-      return;
-    }
-    setFieldLoading((prev) => ({ ...prev, [field]: true }));
-    setError('');
-    try {
-      const result = await apiClient.extractPicoField({
-        field,
-        rawIdea: state.rawIdea,
-        studyType: state.studyType,
-        therapeuticArea: state.therapeuticArea,
-        pico: state.pico
-      });
-      const nextPico = { ...state.pico, [field]: result.value || '' };
-      updatePico({ [field]: result.value || '' });
-      applyWarnings(nextPico);
-    } catch (err) {
-      setError(err.message || `Failed to generate ${field}`);
-    } finally {
-      setFieldLoading((prev) => ({ ...prev, [field]: false }));
-    }
+  useEffect(() => {
+    setVersionLog(loadVersionLog(versionLogStorageKey));
+  }, [versionLogStorageKey]);
+
+  const persistVersionLog = (entries) => {
+    setVersionLog(entries);
+    saveVersionLog(versionLogStorageKey, entries);
   };
 
-  const handleContinueFromEdit = () => {
-    const blockers = getPicoBlockers(state);
-    if (blockers.length && !isGatesBypassed(state)) {
-      setEditBlockers(blockers);
-      return;
-    }
-    setEditBlockers([]);
-    setBuilderStage('research');
+  const appendLog = (entry) => {
+    setVersionLog((prev) => {
+      const next = appendVersionLogEntry(prev, entry);
+      saveVersionLog(versionLogStorageKey, next);
+      return next;
+    });
   };
 
   const applySearchResult = (result, check) => {
     setProjectIntel({ checks: { novelty: check } });
     const gap = gapFromApiResult(result);
     if (gap) updateGap(gap);
+  };
+
+  const buildResearchCorpus = (research) => ({
+    researchRunId: research.researchRunId,
+    pmids: (research.retrievedPapers || []).map((p) => p.pmid).filter(Boolean),
+    retrievedAt: research.retrieval?.retrievedAt || new Date().toISOString(),
+    queriesUsed: research.retrieval?.queriesUsed || []
+  });
+
+  const performNoveltySynthesize = async ({
+    pico = state.pico,
+    corpus = researchCorpus,
+    confidence = 'live'
+  } = {}) => {
+    if (!corpus?.pmids?.length) {
+      throw new Error('No research corpus available. Run Research first.');
+    }
+
+    const result = await apiClient.panelNoveltySynthesize({
+      pico,
+      studyType: state.studyType,
+      therapeuticArea: state.therapeuticArea,
+      rawIdea: state.rawIdea,
+      pmids: corpus.pmids,
+      researchRunId: corpus.researchRunId,
+      confidence
+    });
+    applySearchResult(result.raw || result, result.check);
+    return result;
+  };
+
+  const runNoveltyResearch = async () => {
+    setResearchLoading(true);
+    setError('');
+    try {
+      const research = await apiClient.noveltyResearch({
+        pico: state.pico,
+        studyType: state.studyType,
+        therapeuticArea: state.therapeuticArea,
+        rawIdea: state.rawIdea,
+        existingPriorWork: priorWork
+      });
+
+      if (research.llmFallback) {
+        const fallback = await apiClient.panelNovelty({
+          pico: state.pico,
+          studyType: state.studyType,
+          therapeuticArea: state.therapeuticArea,
+          rawIdea: state.rawIdea,
+          existingPriorWork: priorWork,
+          confidence: 'live'
+        });
+        applySearchResult(fallback.raw || fallback, fallback.check);
+        setProjectIntel({ researchCorpus: null });
+        setPreSynthesisDocuments([]);
+        setResearchRetrievalMeta(fallback.raw?.retrieval || fallback.check?.retrieval || null);
+        setResearchNeedsRefresh(false);
+        setSynthesisNeedsRefresh(false);
+        setPivotNeedsRefresh(true);
+        const gap = gapFromApiResult(fallback.raw || fallback) || state.gap;
+        await runPicoReviewWithData({
+          pico: state.pico,
+          gap,
+          priorWork: fallback.check?.priorWork || []
+        });
+        return { llmFallback: true };
+      }
+
+      const corpus = buildResearchCorpus(research);
+      setProjectIntel({ researchCorpus: corpus });
+      setPreSynthesisDocuments(research.filteredPapers || research.retrievedPapers || []);
+      setResearchRetrievalMeta(research.retrieval);
+      setResearchNeedsRefresh(false);
+      setSynthesisNeedsRefresh(true);
+      return { corpus, llmFallback: false };
+    } catch (err) {
+      const message = err.response?.data?.error || err.message || 'Literature research failed';
+      setError(message);
+      throw err;
+    } finally {
+      setResearchLoading(false);
+    }
+  };
+
+  const runNoveltySynthesize = async ({
+    pico = state.pico,
+    corpus = researchCorpus,
+    runReview = true
+  } = {}) => {
+    setSynthesisLoading(true);
+    setError('');
+    try {
+      const result = await performNoveltySynthesize({ pico, corpus, confidence: 'live' });
+      setSynthesisNeedsRefresh(false);
+      setResearchNeedsRefresh(false);
+      setPivotNeedsRefresh(true);
+      if (runReview) {
+        const gap = gapFromApiResult(result.raw || result) || state.gap;
+        await runPicoReviewWithData({
+          pico,
+          gap,
+          priorWork: result.check?.priorWork || []
+        });
+      }
+      return result;
+    } catch (err) {
+      const message = err.response?.data?.error || err.message || 'Literature synthesis failed';
+      setError(message);
+      throw err;
+    } finally {
+      setSynthesisLoading(false);
+    }
+  };
+
+  const runNoveltyCheck = async () => {
+    setError('');
+    try {
+      const researchResult = await runNoveltyResearch();
+      if (researchResult?.llmFallback || !researchResult?.corpus?.pmids?.length) {
+        return;
+      }
+      await runNoveltySynthesize({ corpus: researchResult.corpus });
+    } catch {
+      /* errors surfaced via setError in sub-handlers */
+    }
   };
 
   const runPicoReviewWithData = async ({ pico, gap, priorWork: reviewPriorWork }) => {
@@ -537,145 +557,222 @@ export function PicoBuilderWorkspace() {
     }
   };
 
-  const runNoveltyCheck = async () => {
-    setNoveltyLoading(true);
-    setError('');
-    try {
-      const result = await apiClient.panelNovelty({
-        pico: state.pico,
-        studyType: state.studyType,
-        therapeuticArea: state.therapeuticArea,
-        rawIdea: state.rawIdea,
-        confidence: 'live'
-      });
-      applySearchResult(result.raw || result, result.check);
-      setResearchNeedsRefresh(false);
-      setPivotNeedsRefresh(true);
-      const gap = gapFromApiResult(result.raw || result) || state.gap;
-      await runPicoReviewWithData({ pico: state.pico, gap, priorWork: result.priorWork || [] });
-    } catch (err) {
-      setError(err.message || 'Novelty check failed');
-    } finally {
-      setNoveltyLoading(false);
-    }
+  const scheduleReSynthesize = (nextPico, corpus = researchCorpus) => {
+    clearTimeout(synthesizeTimerRef.current);
+    setSynthesisNeedsRefresh(true);
+    synthesizeTimerRef.current = setTimeout(async () => {
+      if (!corpus?.pmids?.length) return;
+      try {
+        await runNoveltySynthesize({ pico: nextPico, corpus });
+      } catch {
+        /* error surfaced in runNoveltySynthesize */
+      }
+    }, SYNTHESIS_DEBOUNCE_MS);
   };
 
-  const togglePivot = (axis) => {
-    const nextPivotAxes = applyPivotToggle(state.pivotAxes, axis, state.pico[axis] || '');
-    updateField('pivotAxes', nextPivotAxes);
-    setPivotNeedsRefresh(true);
-    setActiveVariantIndex(0);
+  const buildPivotPayload = (textDirection, previewAxes) => {
+    const axesForPivot = previewAxes ?? state.pivotAxes;
+    const { pinnedAxes, softPinnedAxes, pivotAxes: openPivotAxes } = splitPivotAxes(axesForPivot, axisKeys);
+    const softPinnedValues = softPinnedAxes.reduce((acc, key) => {
+      acc[key] = state.pico[key] || '';
+      return acc;
+    }, {});
+    return {
+      pico: {
+        population: state.pico.population,
+        exposure: state.pico.exposure,
+        comparator: state.pico.comparator,
+        outcome: state.pico.outcome
+      },
+      pinnedAxes,
+      softPinnedAxes,
+      softPinnedValues,
+      pivotAxes: openPivotAxes,
+      priorWork,
+      studyType: state.studyType,
+      gap: state.gap,
+      therapeuticArea: state.therapeuticArea,
+      textDirection: String(textDirection || '').trim() || undefined,
+      noveltyScoreCurrent: currentNoveltyScore,
+      noveltyFailureAxes: saturatedAxes,
+      picoVersionLog: versionLog
+    };
   };
 
-  const suggestCustomPivotPrompt = async () => {
-    if (!hasRunPriorWorkSearch) return;
-    setSuggestingPivotPrompt(true);
-    setError('');
-    try {
-      const { pinnedAxes, softPinnedAxes, pivotAxes } = splitPivotAxes(state.pivotAxes, axisKeys);
-      const softPinnedValues = softPinnedAxes.reduce((acc, key) => {
-        acc[key] = state.pico[key] || '';
-        return acc;
-      }, {});
-      const result = await apiClient.suggestPivotPrompt({
-        rawIdea: state.rawIdea,
-        pico: {
-          population: state.pico.population,
-          exposure: state.pico.exposure,
-          comparator: state.pico.comparator,
-          outcome: state.pico.outcome
-        },
-        studyType: state.studyType,
-        therapeuticArea: state.therapeuticArea,
-        gap: state.gap,
-        priorWork,
-        pinnedAxes,
-        softPinnedAxes,
-        softPinnedValues,
-        pivotAxes
-      });
-      setCustomPivotPrompt(result.prompt || '');
-    } catch (err) {
-      setError(err.message || 'Failed to suggest pivot direction');
-    } finally {
-      setSuggestingPivotPrompt(false);
-    }
-  };
-
-  const generateVariants = async () => {
+  const handlePivotGenerate = async (textDirection, { previewPivotAxes: previewAxes } = {}) => {
     if (!hasRunPriorWorkSearch) {
-      setError('Search prior work before generating pivot variants.');
-      return;
+      return { conflictMessage: 'Run Research and Synthesize before generating pivot variants.' };
     }
-    if (!hasPivotSelection) {
-      setError('Mark at least one PICO component for pivot first.');
-      return;
-    }
-    setPivotLoading(true);
     setError('');
     try {
-      const { pinnedAxes, softPinnedAxes, pivotAxes } = splitPivotAxes(state.pivotAxes, axisKeys);
-      const softPinnedValues = softPinnedAxes.reduce((acc, key) => {
-        acc[key] = state.pico[key] || '';
-        return acc;
-      }, {});
-      const result = await apiClient.generatePivot({
-        pico: {
-          population: state.pico.population,
-          exposure: state.pico.exposure,
-          comparator: state.pico.comparator,
-          outcome: state.pico.outcome
-        },
-        pinnedAxes,
-        softPinnedAxes,
-        softPinnedValues,
-        pivotAxes,
-        priorWork,
-        studyType: state.studyType,
-        gap: state.gap,
-        therapeuticArea: state.therapeuticArea,
-        customPivotPrompt: customPivotPrompt.trim() || undefined
-      });
+      const result = await apiClient.generatePivot(buildPivotPayload(textDirection, previewAxes));
+      if (result.conflictMessage) {
+        return { conflictMessage: result.conflictMessage };
+      }
       const variants = result.variants || [];
-      updateField('pivotBaselinePico', { ...state.pico });
-      updateField('pivotCandidates', variants);
-      updateField('activeVariantIndex', variants.length > 0 ? 1 : 0);
+      if (!variants.length) {
+        return { conflictMessage: 'No pivot suggestion returned. Unpin an axis or add direction.' };
+      }
+      const variant = variants[0];
+      const suggestion = variantToSuggestion(variant, state.pico, state.pico);
       setPivotNeedsRefresh(false);
+      return { suggestion };
     } catch (err) {
       setError(err.message || 'Pivot generation failed');
-    } finally {
-      setPivotLoading(false);
+      return { conflictMessage: err.message || 'Pivot generation failed' };
     }
   };
 
-  const useVariant = (variant) => {
-    const spec = variant.spec || variant;
-    updatePico({
-      population: spec.population ?? state.pico.population,
-      exposure: spec.exposure ?? state.pico.exposure,
-      comparator: spec.comparator ?? state.pico.comparator,
-      outcome: spec.outcome ?? state.pico.outcome
-    });
-    updateField('pivotCandidates', []);
-    setProjectIntel({ checks: { novelty: null } });
-    updateGap(createEmptyGap());
-    updateField('picoReview', null);
-    updateField('picoReviewStale', true);
-    setResearchNeedsRefresh(true);
-    setPivotNeedsRefresh(true);
-    updateField('activeVariantIndex', 0);
-    updateField('pivotBaselinePico', null);
-    setPendingVariant(null);
+  const commitPivotVariant = async (
+    suggestion,
+    { previewPivotAxes: previewAxes, previewBaselinePico: previewBaseline, tag = 'manual_pivot' } = {}
+  ) => {
+    const spec = suggestion.spec || valuesToPico(suggestion);
+
+    setCommittingPivot(true);
+    setError('');
+    try {
+      appendLog(
+        createVersionEntry({
+          pico: picoToValues(state.pico),
+          noveltyScore: currentNoveltyScore,
+          tag: noveltyVerdict === 'fail' ? 'novelty_failure' : tag,
+          saturatedAxes
+        })
+      );
+
+      updatePico({
+        population: spec.population ?? state.pico.population,
+        exposure: spec.exposure ?? state.pico.exposure,
+        comparator: spec.comparator ?? state.pico.comparator,
+        outcome: spec.outcome ?? state.pico.outcome
+      });
+
+      if (previewAxes && previewBaseline) {
+        const nextPivotAxes = persistPreviewPinsToPivotAxes({
+          previewPivotAxes: previewAxes,
+          previewBaselinePico: previewBaseline,
+          committedPico: spec,
+          axisKeys
+        });
+        if (nextPivotAxes) {
+          updateField('pivotAxes', nextPivotAxes);
+        }
+      }
+
+      updateField('pivotCandidates', []);
+      updateField('pivotBaselinePico', null);
+      setPivotNeedsRefresh(true);
+
+      await runNoveltyCheck();
+
+      appendLog(
+        createVersionEntry({
+          pico: picoToValues(spec),
+          noveltyScore: null,
+          tag
+        })
+      );
+    } catch (err) {
+      setError(err.message || 'Pivot commit failed');
+      throw err;
+    } finally {
+      setCommittingPivot(false);
+    }
+  };
+
+  const handlePivotCommit = async (suggestion, previewContext) => {
+    await commitPivotVariant(suggestion, previewContext);
   };
 
   const handlePicoFieldSave = async (field, value) => {
-    updatePico({ [field]: value });
-    setResearchNeedsRefresh(true);
-    updateField('picoReviewStale', true);
-    setActiveVariantIndex(0);
+    const prevPico = state.pico;
     const nextPico = { ...state.pico, [field]: value };
+    updatePico({ [field]: value });
+
+    const forceResearch = shouldForceNoveltyResearch({
+      prevPico,
+      nextPico,
+      prevArea: state.therapeuticArea,
+      nextArea: state.therapeuticArea,
+      researchCorpus
+    });
+
+    if (forceResearch) {
+      setResearchNeedsRefresh(true);
+      setSynthesisNeedsRefresh(false);
+      setPreSynthesisDocuments([]);
+    } else if (
+      shouldReSynthesizeOnly({
+        prevPico,
+        nextPico,
+        prevArea: state.therapeuticArea,
+        nextArea: state.therapeuticArea,
+        researchCorpus
+      })
+    ) {
+      setResearchNeedsRefresh(false);
+      scheduleReSynthesize(nextPico);
+    } else if (getChangedPicoFields(prevPico, nextPico).length > 0) {
+      setResearchNeedsRefresh(true);
+    }
+
+    updateField('picoReviewStale', true);
     await runPicoReviewWithData({ pico: nextPico, gap: state.gap, priorWork });
   };
+
+  const pivot = usePivotPreview({
+    containerRef: studyDesignRef,
+    pivotButtonRef,
+    baselinePico: state.pico,
+    baselinePivotAxes: state.pivotAxes,
+    axisKeys,
+    onGenerate: handlePivotGenerate,
+    onCommit: handlePivotCommit,
+    hasRunPriorWork: hasRunPriorWorkSearch
+  });
+
+  const togglePivot = (axis) => {
+    if (pivot.previewActive && pivot.previewPivotAxes) {
+      pivot.togglePreviewPivotAxis(axis, state.pico[axis] || '');
+      setPivotNeedsRefresh(true);
+      return;
+    }
+    const nextPivotAxes = applyPivotToggle(state.pivotAxes, axis, state.pico[axis] || '');
+    updateField('pivotAxes', nextPivotAxes);
+    setPivotNeedsRefresh(true);
+  };
+
+  const studyDesignDisplayPico =
+    pivot.previewActive && pivot.proposedPico ? pivot.proposedPico : state.pico;
+
+  const reviewSuggestions =
+    hasSearchResults && !pivot.previewActive && state.picoReview
+      ? getActionableReviewSuggestions(state.picoReview)
+      : [];
+
+  const pivotChrome = (
+    <StudyDesignFooter
+      suggestions={reviewSuggestions}
+      onApplySuggestion={handlePicoFieldSave}
+      previewActive={pivot.previewActive}
+      uiState={pivot.uiState}
+      customInstruction={pivot.customInstruction}
+      instructionExpanded={pivot.instructionExpanded}
+      instructionRef={pivot.instructionRef}
+      committing={pivot.committing || committingPivot}
+      hasRunPriorWork={hasRunPriorWorkSearch}
+      onOpenPivot={pivot.openPivot}
+      onShuffle={pivot.shuffle}
+      onUndo={pivot.undo}
+      canUndo={pivot.canUndo}
+      onCommit={pivot.commit}
+      onCancel={pivot.abort}
+      onToggleInstruction={pivot.toggleInstruction}
+      onInstructionChange={pivot.setCustomInstruction}
+      pivotButtonRef={pivotButtonRef}
+    />
+  );
 
   const handleContinueToFeasibility = () => {
     setActiveTool('feasibilityChecker');
@@ -706,15 +803,13 @@ export function PicoBuilderWorkspace() {
       bare
       hideContinue={!showResearch}
       title="Project Idea & Refine"
-      description="Describe your research idea, build study components, then search prior work and explore pivot variations."
+      description="Confirm your project setup, then search prior work and explore pivot variations on your AI-generated study design."
       continueLabel="Continue to Timeframe & Feasibility"
       onContinue={handleContinueToFeasibility}
     >
       <div className="space-y-4">
-        <div className="tnx-reveal">
+        <div className="tnx-reveal py-1">
           <ProjectContextSummary
-            summaryRef={contextSummaryRef}
-            rawIdea={state.rawIdea}
             studyTypeId={state.studyType}
             therapeuticArea={state.therapeuticArea}
           />
@@ -731,151 +826,67 @@ export function PicoBuilderWorkspace() {
           <p className="text-[11px]" style={{ color: 'var(--tnx-danger-text)' }}>{error}</p>
         )}
 
-        {state.picoWarnings?.map((w) => (
-          <p key={w} className="rounded px-2 py-1 text-[11px]" style={{ background: 'var(--tnx-warn-bg)', color: 'var(--tnx-warn-text)' }}>
-            {w}
-          </p>
-        ))}
-
-        <RevealSection show={showComponentsEdit || showRefine}>
-          <SectionTile
-            step={2}
-            totalSteps={3}
-            title="Study components"
-            subtitle={
-              showRefine
-                ? 'Mark PICO fields for pivot, generate variations, and step through them below.'
-                : 'Confirm PICO fields — or edit manually.'
-            }
-          >
-            <MorphPanel show={showComponentsEdit && !showRefine}>
-              <div className="space-y-5">
-                <section>
-                  <h4 className="mb-1 text-[12px] font-medium">PICo components</h4>
-                  <p className="mb-4 text-[11px]" style={{ color: 'var(--tnx-text-secondary)' }}>
-                    {state.studyType ? getPicoHelperText(state.studyType) : 'Select a study type to see which PICo fields are required.'}
-                  </p>
-                  <div className="space-y-4">
-                    {PICO_FIELDS.map(([key, label]) => (
-                      <div key={key}>
-                        <div className="mb-1 flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2">
-                            <label className="text-[11px] font-medium">{label}</label>
-                            {state.studyType && <RequirementBadge requirement={requirements[key]} />}
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => generateField(key)}
-                            disabled={fieldLoading[key] || !state.rawIdea.trim()}
-                            className="inline-flex items-center gap-1 rounded px-2 py-1 text-[10px] disabled:opacity-50"
-                            style={{ background: 'var(--tnx-neutral-bg)', color: 'var(--tnx-text-secondary)' }}
-                          >
-                            {fieldLoading[key] ? <Loader2 size={11} className="animate-spin" /> : <Sparkles size={11} />}
-                            AI
-                          </button>
-                        </div>
-                        <textarea
-                          value={state.pico[key] || ''}
-                          onChange={(e) => handlePicoChange(key, e.target.value)}
-                          rows={2}
-                          className="w-full rounded border px-3 py-2 text-[12px]"
-                          style={{ borderColor: 'var(--tnx-border)' }}
-                          placeholder={`Enter ${label.toLowerCase()}…`}
-                        />
-                      </div>
-                    ))}
-                  </div>
-                </section>
-
-                {editBlockers.length > 0 && (
-                  <ul className="rounded border px-3 py-2 text-[11px]" style={{ borderColor: 'var(--tnx-warn-border)', background: 'var(--tnx-warn-bg)', color: 'var(--tnx-warn-text)' }}>
-                    {editBlockers.map((item) => (
-                      <li key={item}>• {item}</li>
-                    ))}
-                  </ul>
-                )}
-
-                <div className="flex justify-end border-t pt-4" style={{ borderColor: 'var(--tnx-border-light)' }}>
-                  <button
-                    type="button"
-                    onClick={handleContinueFromEdit}
-                    disabled={!isGatesBypassed(state) && !isPicoCoreComplete(state.pico, state.studyType)}
-                    className="inline-flex items-center gap-1 rounded px-4 py-2 text-[12px] font-medium disabled:cursor-not-allowed disabled:opacity-50"
-                    style={{ background: 'var(--tnx-blue)', color: 'var(--tnx-blue-text)' }}
-                  >
-                    Continue
-                    <ChevronRight size={14} />
-                  </button>
-                </div>
-              </div>
-            </MorphPanel>
-
-            <MorphPanel show={showRefine}>
+        <RevealSection show={showRefine}>
+          <div ref={studyDesignRef} className="tnx-study-design-pivot-root relative">
+            <SectionTile
+              title="PICO Design"
+              className={pivot.previewActive ? 'tnx-study-design--pivot-preview' : ''}
+              footer={pivotChrome}
+              footerActive={pivot.previewActive}
+              showPreviewTab={pivot.previewActive}
+            >
               <StudyComponentsRefine
-                displayPico={displayPico}
-                comparePico={comparePico}
-                pivotAxes={state.pivotAxes}
+                displayPico={studyDesignDisplayPico}
+                baselinePico={pivot.previewBaselinePico ?? state.pico}
+                rawIdea={state.rawIdea}
+                projectSummary={projectSummary}
+                summaryRefreshing={summaryRefreshing}
+                focusQuestionRef={focusQuestionRef}
+                pivotAxes={
+                  pivot.previewActive && pivot.previewPivotAxes ? pivot.previewPivotAxes : state.pivotAxes
+                }
                 studyType={state.studyType}
                 picoReview={state.picoReview}
                 hasSearchResults={hasSearchResults}
                 pivotNeedsRefresh={pivotNeedsRefresh}
-                previewMode={previewMode}
-                cascadeWarning={cascadeWarning}
-                pivotLoading={pivotLoading}
-                canGeneratePivot={canGeneratePivot}
-                pivotGenerateHint={pivotGenerateHint}
-                pivotCandidates={pivotCandidates}
-                activeVariantIndex={activeVariantIndex}
-                activeVariant={activeVariant}
-                customPivotPrompt={customPivotPrompt}
-                onCustomPivotPromptChange={setCustomPivotPrompt}
-                canSuggestPivotPrompt={canSuggestPivotPrompt}
-                suggestPivotPromptHint={suggestPivotPromptHint}
-                suggestingPivotPrompt={suggestingPivotPrompt}
-                onSuggestCustomPivotPrompt={suggestCustomPivotPrompt}
-                noveltyFlag={noveltyFlag}
-                onGeneratePivot={generateVariants}
-                onVariantIndexChange={setActiveVariantIndex}
-                onApplyVariant={(v) => setPendingVariant(v)}
+                pivotPreviewActive={pivot.previewActive}
+                pivotChangedKeys={pivot.latestChangedKeys}
+                noveltyVerdict={noveltyVerdict}
                 onTogglePivot={togglePivot}
                 onSave={handlePicoFieldSave}
               />
-            </MorphPanel>
-          </SectionTile>
+            </SectionTile>
+          </div>
         </RevealSection>
 
         <RevealSection show={showResearch} delayMs={150}>
-          <SectionTile
-            step={3}
-            totalSteps={3}
-            title="Research gap & prior work"
-            subtitle="Search prior work to generate your gap statement and review related studies."
-          >
+          <SectionTile title="Research gap & prior work">
             <div className="grid min-h-[24rem] grid-cols-1 gap-6 lg:grid-cols-2 lg:gap-0">
               <div className="flex flex-col pr-0 lg:pr-5">
                 <PanelHeader
                   title="Research gap"
-                  subtitle="Generated when you search prior work. Hover citation numbers for source excerpts."
-                  refreshRecommended={researchNeedsRefresh}
+                  subtitle="Generated when you synthesize prior work. Hover citation numbers for source excerpts."
+                  refreshRecommended={synthesisNeedsRefresh}
                 />
                 <button
                   type="button"
-                  onClick={runNoveltyCheck}
-                  disabled={noveltyLoading}
-                  className="mb-3 inline-flex w-full items-center justify-center gap-2 rounded px-3 py-2.5 text-[12px] font-medium sm:w-auto"
+                  onClick={() => runNoveltySynthesize()}
+                  disabled={synthesisLoading || researchLoading || !researchCorpus?.pmids?.length}
+                  title={!researchCorpus?.pmids?.length ? 'Run Research first to fetch papers' : undefined}
+                  className="mb-3 inline-flex w-full items-center justify-center gap-2 rounded px-3 py-2.5 text-[12px] font-medium sm:w-auto disabled:cursor-not-allowed disabled:opacity-50"
                   style={{
-                    background: researchNeedsRefresh ? 'var(--tnx-warn-bg)' : 'var(--tnx-blue)',
-                    color: researchNeedsRefresh ? 'var(--tnx-warn-text)' : 'var(--tnx-blue-text)',
-                    border: researchNeedsRefresh ? '1px solid var(--tnx-warn-border)' : 'none'
+                    background: synthesisNeedsRefresh ? 'var(--tnx-warn-bg)' : 'var(--tnx-blue)',
+                    color: synthesisNeedsRefresh ? 'var(--tnx-warn-text)' : 'var(--tnx-blue-text)',
+                    border: synthesisNeedsRefresh ? '1px solid var(--tnx-warn-border)' : 'none'
                   }}
                 >
-                  {noveltyLoading ? <Loader2 size={14} className="animate-spin" /> : <Search size={14} />}
-                  Search prior work
+                  {synthesisLoading ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
+                  Synthesize
                 </button>
-                <div className={researchNeedsRefresh ? 'opacity-80' : ''}>
+                <div className={synthesisNeedsRefresh ? 'opacity-80' : ''}>
                   <GapStatementFields compact gap={state.gap} priorWork={priorWork} />
                 </div>
-                {noveltyFlag && !researchNeedsRefresh && (
+                {noveltyFlag && !synthesisNeedsRefresh && (
                   <p className="mt-3 rounded px-3 py-2 text-[12px] font-medium" style={{ background: 'var(--tnx-neutral-bg)' }}>
                     {FLAG_LABELS[noveltyFlag] || noveltyFlag}
                   </p>
@@ -884,21 +895,56 @@ export function PicoBuilderWorkspace() {
               <div className="flex flex-col pl-0 lg:border-l lg:pl-5" style={{ borderColor: 'var(--tnx-border-light)' }}>
                 <PanelHeader
                   title="Prior work"
-                  subtitle="Studies ranked by relevance to your proposed idea."
+                  subtitle="Fetched from PubMed when you run Research."
                   refreshRecommended={researchNeedsRefresh}
                 />
+                <button
+                  type="button"
+                  onClick={runNoveltyResearch}
+                  disabled={researchLoading || synthesisLoading}
+                  className="mb-3 inline-flex w-full items-center justify-center gap-2 rounded px-3 py-2.5 text-[12px] font-medium sm:w-auto"
+                  style={{
+                    background: researchNeedsRefresh ? 'var(--tnx-warn-bg)' : 'var(--tnx-blue)',
+                    color: researchNeedsRefresh ? 'var(--tnx-warn-text)' : 'var(--tnx-blue-text)',
+                    border: researchNeedsRefresh ? '1px solid var(--tnx-warn-border)' : 'none'
+                  }}
+                >
+                  {researchLoading ? <Loader2 size={14} className="animate-spin" /> : <Search size={14} />}
+                  Research
+                </button>
                 <div className={`min-h-0 flex-1 overflow-y-auto pr-1 ${researchNeedsRefresh ? 'opacity-80' : ''}`}>
-                  {!hasSearchResults && !noveltyLoading && (
-                    <p className="rounded border border-dashed px-4 py-8 text-center text-[11px]" style={{ borderColor: 'var(--tnx-border)', color: 'var(--tnx-text-muted)' }}>
-                      Run a search to see prior work ranked by relevance to your proposed idea.
+                  {retrievalMeta?.status === 'real' && (hasSearchResults || hasPreSynthesisDocs) && (
+                    <p className="mb-2 text-[10px]" style={{ color: 'var(--tnx-text-muted)' }}>
+                      Retrieved {retrievalMeta.papersRetrieved ?? '—'} papers from PubMed
+                      {retrievalMeta.papersAfterFilter != null
+                        ? ` · Filtered to ${retrievalMeta.papersAfterFilter} relevant`
+                        : ''}
+                      {hasSearchResults && retrievalMeta.papersReturned != null
+                        ? ` · AI ranked top ${retrievalMeta.papersReturned}`
+                        : ''}
                     </p>
                   )}
-                  {noveltyLoading && (
-                    <p className="rounded border border-dashed px-4 py-8 text-center text-[11px]" style={{ borderColor: 'var(--tnx-border)', color: 'var(--tnx-text-muted)' }}>
-                      Searching for relevant studies…
+                  {retrievalMeta?.status === 'llm_fallback' && (
+                    <p className="mb-2 rounded px-2 py-1.5 text-[10px]" style={{ background: 'var(--tnx-warn-bg)', color: 'var(--tnx-warn-text)' }}>
+                      Live retrieval unavailable — citations are AI-generated estimates
                     </p>
                   )}
-                  <ResearchDocumentList documents={priorWork} gap={state.gap} />
+                  {hasPreSynthesisDocs && !hasSearchResults && (
+                    <p className="mb-2 text-[10px]" style={{ color: 'var(--tnx-text-muted)' }}>
+                      Retrieved papers (unranked — run Synthesize to rank)
+                    </p>
+                  )}
+                  {!hasSearchResults && !hasPreSynthesisDocs && !researchLoading && (
+                    <p className="rounded border border-dashed px-4 py-8 text-center text-[11px]" style={{ borderColor: 'var(--tnx-border)', color: 'var(--tnx-text-muted)' }}>
+                      Run Research to fetch PubMed papers for your PICO.
+                    </p>
+                  )}
+                  {researchLoading && (
+                    <p className="rounded border border-dashed px-4 py-8 text-center text-[11px]" style={{ borderColor: 'var(--tnx-border)', color: 'var(--tnx-text-muted)' }}>
+                      Searching PubMed for relevant studies…
+                    </p>
+                  )}
+                  <ResearchDocumentList documents={displayDocuments} gap={state.gap} />
                 </div>
               </div>
             </div>
@@ -908,13 +954,6 @@ export function PicoBuilderWorkspace() {
 
       {pendingStudyType && (
         <StudyTypeChangeModal onConfirm={confirmStudyTypeChange} onCancel={() => setPendingStudyType(null)} />
-      )}
-      {pendingVariant && (
-        <ApplyVariantModal
-          variant={pendingVariant}
-          onConfirm={() => useVariant(pendingVariant)}
-          onCancel={() => setPendingVariant(null)}
-        />
       )}
     </ToolShell>
   );
