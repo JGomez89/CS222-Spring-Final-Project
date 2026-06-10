@@ -8,6 +8,7 @@ import { generateDiagram } from './agents/diagramAgent.js';
 import { estimateFeasibility } from './agents/feasibilityAgent.js';
 import { assessMeasurability } from './agents/measurabilityAgent.js';
 import { checkNovelty, researchNovelty, refilterAndSynthesize, PaperCacheMissError } from './agents/noveltyAgent.js';
+import { generateRefinementNode, generateDeepening } from './agents/refinementAgent.js';
 import { extractPico, extractPicoField } from './agents/picoAgent.js';
 import { reviewPico } from './agents/picoReviewAgent.js';
 import { generatePivotVariants } from './agents/pivotAgent.js';
@@ -183,6 +184,54 @@ app.post('/api/novelty/synthesize', async (request, response) => {
       return;
     }
     response.status(500).json({ error: 'Novelty synthesis failed.', detail: error.message });
+  }
+});
+
+app.post('/api/refinement/node', async (request, response) => {
+  try {
+    const { picoElement, ancestorPath, studyType, therapeuticArea, rawIdea, pmids } = request.body || {};
+    if (!picoElement) {
+      response.status(400).json({ error: 'picoElement is required.' });
+      return;
+    }
+    const result = await generateRefinementNode({
+      picoElement,
+      ancestorPath,
+      studyType,
+      therapeuticArea,
+      rawIdea,
+      pmids: pmids || []
+    });
+    // #region agent log
+    fetch('http://127.0.0.1:7755/ingest/0c5d1790-428f-49b1-985a-586adafd85fb',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'0ea5cd'},body:JSON.stringify({sessionId:'0ea5cd',location:'server/index.js:refinement/node',message:'Node generated',data:{picoElement,optionsCount:result?.options?.length||0,mentorTextLen:result?.mentorText?.length||0,pmidsCount:(pmids||[]).length},timestamp:Date.now(),hypothesisId:'H4'})}).catch(()=>{});
+    // #endregion
+    response.json(result);
+  } catch (error) {
+    if (error instanceof PaperCacheMissError) {
+      response.status(400).json({ error: error.message, missingPmids: error.missingPmids });
+      return;
+    }
+    response.status(500).json({ error: 'Refinement node generation failed.', detail: error.message });
+  }
+});
+
+app.post('/api/refinement/deepening', async (request, response) => {
+  try {
+    const { chosenOptionLabel, picoElement, ancestorPath, studyType, therapeuticArea } = request.body || {};
+    if (!chosenOptionLabel || !picoElement) {
+      response.status(400).json({ error: 'chosenOptionLabel and picoElement are required.' });
+      return;
+    }
+    const result = await generateDeepening({
+      chosenOptionLabel,
+      picoElement,
+      ancestorPath,
+      studyType,
+      therapeuticArea
+    });
+    response.json({ deepening: result });
+  } catch (error) {
+    response.status(500).json({ error: 'Deepening generation failed.', detail: error.message });
   }
 });
 

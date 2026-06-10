@@ -10,7 +10,5 @@ export function isProjectSetupReady(state) {
 export const isProjectSetupComplete = isProjectSetupReady;
 
 export function isProjectSetupConfirmed(state) {
-  if (state.projectSetupConfirmed) return true;
-  // Returning sessions that already progressed past onboarding
-  return state.builderStage !== 'idea';
+  return Boolean(state.projectSetupConfirmed || state.refinementSessionId);
 }

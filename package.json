@@ -10,7 +10,7 @@
     "build": "vite build",
     "preview": "vite preview --host 127.0.0.1 --port 4174",
     "start": "node server/index.js",
-    "test": "node --test server/services/paperCache.test.js server/utils/noveltyInvalidation.test.js server/agents/noveltyAgent.split.test.js"
+    "test": "node --test server/services/paperCache.test.js server/utils/noveltyInvalidation.test.js server/agents/noveltyAgent.split.test.js src/utils/refinementTree/refinementTree.test.js"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.0",

@@ -71,6 +71,7 @@ export function createBaseState() {
     activeTool: 'picoBuilder',
     builderStage: 'idea',
     projectSetupConfirmed: false,
+    refinementSessionId: null,
     completedTools: [],
     skippedTools: [],
     versions: [],

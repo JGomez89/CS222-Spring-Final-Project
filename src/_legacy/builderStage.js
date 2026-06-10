@@ -1,4 +1,8 @@
-import { isPicoCoreComplete } from './picoRequirements.js';
+/**
+ * @deprecated Replaced by Phase 1 refinement tree (single post-setup flow).
+ * Retained for reference only — no longer imported by active code.
+ */
+import { isPicoCoreComplete } from '../utils/picoRequirements.js';
 
 export const BUILDER_STAGES = ['idea', 'components-edit', 'components-refine', 'research'];
 

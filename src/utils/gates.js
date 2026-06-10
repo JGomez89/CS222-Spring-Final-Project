@@ -1,7 +1,6 @@
 import { getStudyType } from '../data/studyTypes.js';
 import { getPhase, getFirstToolInPhase, normalizeToolId } from '../data/phases.js';
 import { GAP_PARTS, isGapComplete, normalizeGapSection } from './gapStatement.js';
-import { getPicoReviewBlockers, isPicoReviewComplete } from './picoReview.js';
 import { isGatesBypassed } from './devBypass.js';
 
 const COMPOUND_PATTERNS = [
@@ -38,10 +37,10 @@ export function isToolComplete(state, toolId) {
     case 'gapIdentifier':
     case 'picoRefiner':
       return (
-        (checks.novelty?.priorWork?.length > 0 || checks.novelty?.papersFound > 0) &&
+        Boolean(state.refinementSessionId) &&
+        checks.novelty != null &&
         checks.novelty.status !== 'fail' &&
-        isGapComplete(state.gap) &&
-        isPicoReviewComplete(state)
+        isGapComplete(state.gap)
       );
     case 'feasibilityChecker':
       return (
@@ -195,14 +194,14 @@ export function getToolBlockers(state, toolId) {
     case 'pivotExplorer':
     case 'gapIdentifier':
     case 'picoRefiner':
-      if (!checks.novelty) blockers.push('Run the novelty check.');
+      if (!state.refinementSessionId) blockers.push('Complete the refinement tree (P→I→C→O).');
+      if (!checks.novelty) blockers.push('Complete refinement tree and pass novelty check.');
       else if (checks.novelty.status === 'fail') blockers.push('Novelty check failed — pivot recommended.');
       GAP_PARTS.forEach(({ key, label }) => {
         if (!normalizeGapSection(state.gap?.[key]).length) {
-          blockers.push(`Run search to generate: ${label}.`);
+          blockers.push(`Complete novelty synthesis: ${label}.`);
         }
       });
-      blockers.push(...getPicoReviewBlockers(state));
       break;
     case 'feasibilityChecker':
       if (!String(state.pico?.timeframe || '').trim()) blockers.push('Set a follow-up timeframe.');
