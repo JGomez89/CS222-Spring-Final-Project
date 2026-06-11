@@ -67,7 +67,7 @@ export function computeAdvancementGate(state, projectIntel) {
   }
 
   if (phase === 3) {
-    (checks.rubric?.autoFailsTriggered || []).forEach((id) => {
+    (checks.rubric?.autoFails || []).forEach((id) => {
       blockedBy.push({
         checkId: `rubric-${id}`,
         criterionId: id,
@@ -75,8 +75,14 @@ export function computeAdvancementGate(state, projectIntel) {
         action: 'Revise proposal or return to Phase 2.'
       });
     });
-    if (checks.rubric?.methodsWordPercent > 50) {
+    if ((checks.rubric?.wordCount?.methodsFraction ?? 0) > 0.5) {
       warnings.push({ checkId: 'rubric-E2', message: 'Methods section exceeds 50% of proposal length.' });
+    }
+    if (checks.rubric && checks.rubric.advancement !== true && (checks.rubric.autoFails || []).length === 0) {
+      warnings.push({
+        checkId: 'rubric-threshold',
+        message: 'Rubric score below pass threshold — review failed criteria before advancing.'
+      });
     }
   }
 

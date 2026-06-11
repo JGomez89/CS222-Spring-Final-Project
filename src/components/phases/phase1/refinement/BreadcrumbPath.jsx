@@ -1,9 +1,18 @@
 import { ELEMENT_LABELS } from '../../../../utils/refinementTree/types.js';
 
-export function BreadcrumbPath({ ancestorPath = [], currentElement }) {
+export function BreadcrumbPath({
+  ancestorPath = [],
+  currentElement,
+  currentChoiceLabel = null,
+  currentDeepeningLabel = null
+}) {
   const steps = [...ancestorPath];
   if (currentElement && !steps.some((s) => s.element === currentElement)) {
-    steps.push({ element: currentElement, choiceLabel: '…' });
+    steps.push({
+      element: currentElement,
+      choiceLabel: currentChoiceLabel || '…',
+      ...(currentDeepeningLabel ? { deepeningLabel: currentDeepeningLabel } : {})
+    });
   }
 
   if (!steps.length) return null;

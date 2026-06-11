@@ -195,6 +195,11 @@ export function RefinementTreeWorkspace({ sessionId, rawIdea, studyType, therape
 
   function handleRestoreBranch(nodeId) {
     restoreHistoricalBranch(session, nodeId);
+    const targetNode = session.allVisitedNodes.get(nodeId);
+    if (targetNode) {
+      const { pico } = reconstructPICOFromPath(session.rootNode, targetNode);
+      updatePico(pico);
+    }
     persist(session);
   }
 

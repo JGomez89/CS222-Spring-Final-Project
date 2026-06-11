@@ -142,7 +142,8 @@ export function restoreHistoricalBranch(session, targetNodeId) {
   }
   activateSubtree(targetNode);
 
-  session.currentActiveNode = findLeafOfBranch(targetNode);
+  session.currentActiveNode = targetNode;
+  targetNode.lastAccessedAt = Date.now();
   return session;
 }
 

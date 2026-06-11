@@ -1,90 +1,118 @@
-import { X } from 'lucide-react';
-import { ELEMENT_LABELS } from '../../../../utils/refinementTree/types.js';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { GitBranch, X } from 'lucide-react';
+import { BranchGraph } from './BranchGraph.jsx';
+import { VersionNodeHoverTile } from './VersionNodeHoverTile.jsx';
 
-function TreeNode({ node, currentNodeId, onRestore }) {
-  const isCurrent = node.nodeId === currentNodeId;
-  const isActive = node.isActive && !node.isAbandoned;
-  const isAbandoned = node.isAbandoned;
-
-  const choiceLabel = node.studentChoice?.locked
-    ? node.options[node.studentChoice.optionIndex]?.label
-    : null;
-
-  const children = [];
-  if (node.childNodes?.size) {
-    for (const child of node.childNodes.values()) {
-      children.push(child);
-    }
+function findNodeById(rootNode, nodeId) {
+  if (!rootNode || !nodeId) return null;
+  if (rootNode.nodeId === nodeId) return rootNode;
+  for (const child of rootNode.childNodes?.values() || []) {
+    const found = findNodeById(child, nodeId);
+    if (found) return found;
   }
-
-  return (
-    <li
-      className="relative"
-      style={{ opacity: isAbandoned ? 0.6 : 1 }}
-      aria-current={isCurrent ? 'true' : undefined}
-    >
-      <button
-        type="button"
-        onClick={() => onRestore(node.nodeId)}
-        className="flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[10px]"
-        style={{
-          border: isActive ? '1px solid var(--tnx-teal)' : isAbandoned ? '1px dashed var(--tnx-border)' : '1px solid transparent',
-          background: isActive ? 'var(--tnx-teal-light)' : 'transparent',
-          color: isActive ? 'var(--tnx-teal)' : 'var(--tnx-text-secondary)'
-        }}
-      >
-        <span
-          className="h-2 w-2 shrink-0 rounded-full"
-          style={{
-            background: isCurrent ? 'var(--tnx-teal)' : isAbandoned ? 'transparent' : 'var(--tnx-border)',
-            border: isAbandoned ? '1px dashed var(--tnx-text-muted)' : 'none'
-          }}
-        />
-        <span>
-          <span className="font-medium">{ELEMENT_LABELS[node.picoElement]}</span>
-          {choiceLabel ? `: ${choiceLabel}` : ''}
-        </span>
-      </button>
-      {children.length > 0 && (
-        <ul className="ml-4 mt-1 flex flex-col gap-1 border-l pl-2" style={{ borderColor: 'var(--tnx-border-light)' }}>
-          {children.map((child) => (
-            <TreeNode
-              key={child.nodeId}
-              node={child}
-              currentNodeId={currentNodeId}
-              onRestore={onRestore}
-            />
-          ))}
-        </ul>
-      )}
-    </li>
-  );
+  return null;
 }
 
 export function VersionHistoryDrawer({ open, rootNode, currentNodeId, onRestore, onClose }) {
+  const [hoveredNodeId, setHoveredNodeId] = useState(null);
+  const [focusedNodeId, setFocusedNodeId] = useState(null);
+  const [anchorRect, setAnchorRect] = useState(null);
+  const hideTimer = useRef(null);
+
+  const clearHideTimer = () => {
+    if (hideTimer.current) {
+      clearTimeout(hideTimer.current);
+      hideTimer.current = null;
+    }
+  };
+
+  const scheduleHide = useCallback(() => {
+    clearHideTimer();
+    hideTimer.current = setTimeout(() => {
+      setHoveredNodeId(null);
+      if (!focusedNodeId) {
+        setAnchorRect(null);
+      }
+    }, 120);
+  }, [focusedNodeId]);
+
+  const showTile = useCallback((nodeId, rect) => {
+    clearHideTimer();
+    setHoveredNodeId(nodeId);
+    setAnchorRect(rect);
+  }, []);
+
+  const handleNodeFocus = useCallback((nodeId, rect) => {
+    clearHideTimer();
+    setFocusedNodeId(nodeId);
+    setHoveredNodeId(nodeId);
+    setAnchorRect(rect);
+  }, []);
+
+  const handleNodeBlur = useCallback(() => {
+    setFocusedNodeId(null);
+    scheduleHide();
+  }, [scheduleHide]);
+
+  useEffect(() => {
+    if (!open) {
+      setHoveredNodeId(null);
+      setFocusedNodeId(null);
+      setAnchorRect(null);
+      clearHideTimer();
+      return undefined;
+    }
+    const onKey = (e) => {
+      if (e.key === 'Escape') onClose?.();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+
   if (!open) return null;
+
+  const tileNodeId = hoveredNodeId || focusedNodeId;
+  const tileNode = tileNodeId ? findNodeById(rootNode, tileNodeId) : null;
 
   return (
     <div
-      className="fixed inset-y-0 right-0 z-50 flex w-80 flex-col border-l shadow-lg"
+      className="fixed inset-y-0 right-0 z-50 flex min-w-[22rem] w-96 flex-col border-l shadow-lg"
       style={{ borderColor: 'var(--tnx-border)', background: 'var(--tnx-surface)' }}
     >
-      <div className="flex items-center justify-between border-b px-4 py-3" style={{ borderColor: 'var(--tnx-border-light)' }}>
-        <h3 className="text-[12px] font-medium">Version history</h3>
+      <div
+        className="flex items-center justify-between border-b px-4 py-3"
+        style={{ borderColor: 'var(--tnx-border-light)' }}
+      >
+        <div className="flex items-center gap-2" title="Version history">
+          <GitBranch size={14} style={{ color: 'var(--tnx-text-muted)' }} aria-hidden="true" />
+          <span className="sr-only">Version history</span>
+        </div>
         <button type="button" onClick={onClose} className="rounded p-1" aria-label="Close drawer">
           <X size={14} />
         </button>
       </div>
-      <div className="flex-1 overflow-y-auto p-4">
-        <p className="mb-3 text-[10px]" style={{ color: 'var(--tnx-text-muted)' }}>
-          Click a node to restore that branch. Abandoned paths are shown dashed.
-        </p>
-        <ul className="flex flex-col gap-1">
-          {rootNode && (
-            <TreeNode node={rootNode} currentNodeId={currentNodeId} onRestore={onRestore} />
-          )}
-        </ul>
+      <div className="flex-1 overflow-auto p-4">
+        <BranchGraph
+          rootNode={rootNode}
+          currentNodeId={currentNodeId}
+          focusedNodeId={focusedNodeId}
+          onRestore={onRestore}
+          onNodeHover={showTile}
+          onNodeLeave={scheduleHide}
+          onNodeFocus={handleNodeFocus}
+          onNodeBlur={handleNodeBlur}
+        />
       </div>
+
+      {tileNode && anchorRect && (
+        <VersionNodeHoverTile
+          anchorRect={anchorRect}
+          node={tileNode}
+          isCurrent={tileNodeId === currentNodeId}
+          onEnter={clearHideTimer}
+          onLeave={scheduleHide}
+        />
+      )}
     </div>
   );
 }

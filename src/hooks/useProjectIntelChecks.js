@@ -150,7 +150,7 @@ export function useProjectIntelChecks() {
       studyType: current.studyType,
       pico: adaptPicoFields(current)
     });
-    setProjectIntel({ checks: { rubric: result.check } });
+    setProjectIntel({ checks: { rubric: result } });
   };
 
   const runFastChecks = useCallback(() => runFastChecksRef.current?.(), []);

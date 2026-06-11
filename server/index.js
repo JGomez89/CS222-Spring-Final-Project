@@ -20,6 +20,7 @@ import {
   generateMethods,
   generateProposal as generateTriNetXProposal
 } from './agents/proposalAgent.js';
+import { classifyCoreSC } from './agents/corescAgent.js';
 import { gradeProposal } from './agents/rubricAgent.js';
 import { runCoherencyCheck } from './agents/coherencyAgent.js';
 import { runCodeValidityCheck } from './agents/codeValidityAgent.js';
@@ -445,20 +446,41 @@ app.post('/api/panel/checks/rubric', async (request, response) => {
       response.status(400).json({ error: 'proposalText is required.' });
       return;
     }
+    if (!studyType) {
+      response.status(400).json({ error: 'studyType is required.' });
+      return;
+    }
     response.json(await adaptRubricCheck({ proposalText, studyType, pico }));
   } catch (error) {
     response.status(500).json({ error: 'Rubric check failed.', detail: error.message });
   }
 });
 
-app.post('/api/rubric/grade', async (request, response) => {
+app.post('/api/coresc/classify', async (request, response) => {
   try {
-    const { proposal } = request.body || {};
-    if (!proposal?.sections) {
-      response.status(400).json({ error: 'proposal.sections is required.' });
+    const { proposalText } = request.body || {};
+    if (!String(proposalText || '').trim()) {
+      response.status(400).json({ error: 'proposalText is required.' });
       return;
     }
-    response.json(await gradeProposal(request.body || {}));
+    response.json(await classifyCoreSC({ proposalText }));
+  } catch (error) {
+    response.status(500).json({ error: 'CoreSC classification failed.', detail: error.message });
+  }
+});
+
+app.post('/api/rubric/grade', async (request, response) => {
+  try {
+    const { proposalText, studyType, pico } = request.body || {};
+    if (!String(proposalText || '').trim()) {
+      response.status(400).json({ error: 'proposalText is required.' });
+      return;
+    }
+    if (!studyType) {
+      response.status(400).json({ error: 'studyType is required.' });
+      return;
+    }
+    response.json(await gradeProposal({ proposalText, studyType, pico: pico || {} }));
   } catch (error) {
     response.status(500).json({ error: 'Rubric grading failed.', detail: error.message });
   }

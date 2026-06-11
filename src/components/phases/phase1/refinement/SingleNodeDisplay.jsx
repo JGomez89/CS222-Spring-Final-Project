@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { BreadcrumbPath } from './BreadcrumbPath.jsx';
 import { MentorTextPanel } from './MentorTextPanel.jsx';
@@ -52,7 +52,14 @@ export function SingleNodeDisplay({
   const attempts = node.generationAttempts?.node ?? 0;
   const atCap = attempts >= MAX_GENERATION_ATTEMPTS;
 
-  const terminalPico = node.isTerminal ? reconstructPICOFromPath(session.rootNode).pico : null;
+  const terminalPico = node.isTerminal
+    ? reconstructPICOFromPath(session.rootNode, node).pico
+    : null;
+
+  useEffect(() => {
+    setDeepeningDraftIndex(node.deepeningChoice?.subOptionIndex ?? null);
+    setDeepeningOpen(false);
+  }, [node.nodeId, node.deepeningChoice?.subOptionIndex]);
 
   function handleSelectOption(index) {
     if (locked) return;
@@ -96,7 +103,18 @@ export function SingleNodeDisplay({
 
   return (
     <div className="w-full max-w-3xl">
-      <BreadcrumbPath ancestorPath={node.ancestorPath} currentElement={node.picoElement} />
+      <BreadcrumbPath
+        ancestorPath={node.ancestorPath}
+        currentElement={node.picoElement}
+        currentChoiceLabel={
+          locked && selectedIndex != null ? node.options[selectedIndex]?.label : null
+        }
+        currentDeepeningLabel={
+          node.deepeningChoice != null
+            ? node.deepening?.options?.[node.deepeningChoice.subOptionIndex]?.label
+            : null
+        }
+      />
 
       <div className="mb-2 flex items-center justify-between">
         <h2 className="text-[14px] font-medium" style={{ color: 'var(--tnx-text-primary)' }}>

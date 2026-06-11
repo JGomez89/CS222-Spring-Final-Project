@@ -151,14 +151,17 @@ export function SanityChecksSection({
 
       {activePhase >= 3 && (
         <CheckRow id="rubric" label="Rubric" status={rubric?.status}>
-          {rubric?.autoFailsTriggered?.length > 0 && (
+          {rubric?.autoFails?.length > 0 && (
             <p style={{ color: 'var(--tnx-danger-text)' }}>
-              Auto-fails: {rubric.autoFailsTriggered.join(', ')}
+              Auto-fails: {rubric.autoFails.join(', ')}
             </p>
           )}
-          {(rubric?.revisionInstructions || []).slice(0, 3).map((r) => (
-            <p key={r.criterionId} className="mt-1">{r.correction}</p>
-          ))}
+          {(rubric?.criteria || [])
+            .filter((c) => c.status !== 'pass')
+            .slice(0, 3)
+            .map((c) => (
+              <p key={c.id} className="mt-1">{c.revisionInstruction}</p>
+            ))}
         </CheckRow>
       )}
     </section>

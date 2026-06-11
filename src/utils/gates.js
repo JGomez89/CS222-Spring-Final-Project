@@ -88,10 +88,7 @@ export function isToolComplete(state, toolId) {
         )
       );
     case 'rubricGrader':
-      return (
-        checks.rubric != null &&
-        (checks.rubric.autoFailsTriggered?.length === 0)
-      );
+      return checks.rubric?.advancement === true;
     case 'proposalAssembler':
       return Object.keys(state.draft?.sections || {}).length >= 5;
     case 'broaderImpactWriter':
@@ -125,8 +122,7 @@ export function isPhaseUnlocked(state, phaseId) {
   if (phaseId === 4) {
     return (
       isPhaseUnlocked(state, 3) &&
-      checks.rubric != null &&
-      (checks.rubric.autoFailsTriggered?.length === 0)
+      checks.rubric?.advancement === true
     );
   }
   return false;
@@ -211,8 +207,8 @@ export function getToolBlockers(state, toolId) {
       if (!state.mentorCheckpoint?.acknowledged) blockers.push('Mark the mentor review checkbox.');
       break;
     case 'rubricGrader':
-      if (!checks.rubric || checks.rubric.autoFailsTriggered?.length > 0) {
-        blockers.push('Pass the rubric grader without auto-fails.');
+      if (checks.rubric?.advancement !== true) {
+        blockers.push('Pass the rubric grader (≥14/16 universal, ≥8/10 TTE if applicable, no auto-fails).');
       }
       break;
     case 'analysisChecklist':

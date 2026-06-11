@@ -55,6 +55,10 @@ export function getProviderForModel(modelId) {
   return model?.provider || getActiveProvider();
 }
 
+export function getProviderMeta(providerId) {
+  return PROVIDERS[providerId];
+}
+
 export function getProviderCredentials(providerId) {
   const prefix = providerPrefix(providerId);
   let apiUrl = clean(process.env[`${prefix}_API_URL`]);

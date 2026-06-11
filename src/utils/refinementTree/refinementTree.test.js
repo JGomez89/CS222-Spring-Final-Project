@@ -18,6 +18,7 @@ import {
 } from './navigation.js';
 import { reconstructPICOFromPath, extractAllCitedPapersFromTree } from './picoReconstruction.js';
 import { createEmptyNode, getChildKey } from './types.js';
+import { computeBranchGraphLayout, buildEdgePath } from './branchGraphLayout.js';
 
 function makeNode(partial) {
   return createEmptyNode({
@@ -91,6 +92,38 @@ describe('refinementTree navigation', () => {
     incrementGenerationAttempt(node, 'node');
     assert.equal(canRetryGeneration(node, 'node'), false);
   });
+
+  it('restoreHistoricalBranch focuses the clicked node and partial PICO', () => {
+    const session = createRefinementSession({ therapeuticArea: 'X', studyType: 'tte' });
+    const root = makeNode({
+      picoElement: 'P',
+      options: [
+        { index: 0, label: 'Adults with T2D', justification: '', citedPapers: [] },
+        { index: 1, label: 'Other', justification: '', citedPapers: [] },
+        { index: 2, label: 'C', justification: '', citedPapers: [] }
+      ]
+    });
+    session.rootNode = root;
+    session.allVisitedNodes = new Map([[root.nodeId, root]]);
+
+    const child = registerChildNode(session, root, 0, null, {
+      picoElement: 'I',
+      mentorText: '',
+      options: [
+        { index: 0, label: 'Semaglutide', justification: '', citedPapers: [] },
+        { index: 1, label: 'B', justification: '', citedPapers: [] },
+        { index: 2, label: 'C', justification: '', citedPapers: [] }
+      ]
+    });
+    child.studentChoice = { optionIndex: 0, timestamp: Date.now(), locked: true };
+
+    restoreHistoricalBranch(session, root.nodeId);
+    assert.equal(session.currentActiveNode.nodeId, root.nodeId);
+
+    const { pico } = reconstructPICOFromPath(root, root);
+    assert.equal(pico.population, 'Adults with T2D');
+    assert.equal(pico.exposure, '');
+  });
 });
 
 describe('refinementTree pico reconstruction', () => {
@@ -132,6 +165,45 @@ describe('refinementTree pico reconstruction', () => {
     root.childNodes.set('0_none', child);
     const papers = extractAllCitedPapersFromTree(root);
     assert.equal(papers.length, 2);
+  });
+});
+
+describe('branchGraphLayout', () => {
+  it('lays out a linear path on one lane', () => {
+    const root = makeNode({ picoElement: 'P' });
+    const child = makeNode({ picoElement: 'I', parentNode: root });
+    root.childNodes.set(getChildKey(0, null), child);
+
+    const layout = computeBranchGraphLayout(root);
+    assert.equal(layout.nodes.length, 2);
+    assert.equal(layout.edges.length, 1);
+    assert.equal(layout.nodes[0].lane, 0);
+    assert.equal(layout.nodes[1].lane, 0);
+    assert.equal(layout.nodes[1].depth, 1);
+  });
+
+  it('assigns sibling branches to separate lanes', () => {
+    const root = makeNode({ picoElement: 'P' });
+    const childA = makeNode({ picoElement: 'I', parentNode: root, isActive: true });
+    const childB = makeNode({ picoElement: 'I', parentNode: root, isAbandoned: true, isActive: false });
+    root.childNodes.set(getChildKey(0, null), childA);
+    root.childNodes.set(getChildKey(1, null), childB);
+
+    const layout = computeBranchGraphLayout(root);
+    assert.equal(layout.nodes.length, 3);
+    assert.equal(layout.edges.length, 2);
+    assert.equal(layout.nodes[0].lane, 0);
+    assert.equal(layout.nodes[1].lane, 0);
+    assert.equal(layout.nodes[2].lane, 1);
+    assert.ok(layout.edges.some((e) => e.toId === childB.nodeId && e.abandoned));
+  });
+
+  it('builds bent paths when lanes differ', () => {
+    const parent = { x: 16, y: 16, lane: 0 };
+    const child = { x: 44, y: 56, lane: 1 };
+    const path = buildEdgePath(parent, child);
+    assert.match(path, /^M 16 21/);
+    assert.match(path, /L 44 36 L 44 51/);
   });
 });
 

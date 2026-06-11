@@ -14,7 +14,7 @@ export function ProposalAssembler() {
 
   const sections = state.draft?.sections || {};
   const totalWords = Object.values(sections).reduce((sum, s) => sum + (s.content || '').split(/\s+/).filter(Boolean).length, 0);
-  const rubricPassed = state.projectIntel?.checks?.rubric?.status === 'pass';
+  const rubricPassed = state.projectIntel?.checks?.rubric?.advancement === true;
 
   const downloadMd = () => {
     const md = Object.values(sections).map((s) => `## ${s.title}\n\n${s.content || ''}`).join('\n\n');

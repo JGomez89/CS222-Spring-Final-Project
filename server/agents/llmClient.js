@@ -1,7 +1,11 @@
 import {
   getEffectiveConfig,
+  getProviderCredentials,
+  getProviderForModel,
+  getProviderMeta,
   getProviderFromEnv,
   hasEffectiveLLM,
+  isAllowedModel,
   clearLastLlmError,
   setLastLlmError
 } from '../llmConfig.js';
@@ -82,13 +86,34 @@ export async function callLLM({
   user,
   responseFormat = 'text',
   maxTokens = 4000,
-  temperature = 0.3
+  temperature = 0.3,
+  model: modelOverride = null
 }) {
-  if (!hasEffectiveLLM()) {
-    return null;
-  }
+  let provider;
+  let apiKey;
+  let apiUrl;
+  let model;
 
-  const { provider, apiKey, apiUrl, model } = getEffectiveConfig();
+  if (modelOverride) {
+    if (!isAllowedModel(modelOverride)) {
+      throw new Error(`Model '${modelOverride}' is not in ALLOWED_LLM_MODELS`);
+    }
+    const providerId = getProviderForModel(modelOverride);
+    const creds = getProviderCredentials(providerId);
+    const meta = getProviderMeta(providerId);
+    if (!creds.apiKey) {
+      return null;
+    }
+    provider = meta.protocol;
+    apiKey = creds.apiKey;
+    apiUrl = creds.apiUrl;
+    model = modelOverride;
+  } else {
+    if (!hasEffectiveLLM()) {
+      return null;
+    }
+    ({ provider, apiKey, apiUrl, model } = getEffectiveConfig());
+  }
 
   try {
     const content =
