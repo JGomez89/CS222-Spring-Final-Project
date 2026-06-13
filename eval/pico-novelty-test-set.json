@@ -1,0 +1,343 @@
+{
+  "version": "1.0.0",
+  "created": "2026-06-11",
+  "purpose": "Regression + failure-mode harness for the noveltyAgent pipeline (POST /api/novelty/research + POST /api/novelty/synthesize). Not a statistical validation set. Use for: (1) pre/post retrieval stats comparison after P1-P8 fixes, (2) failure mode mapping by case type, (3) CS222 deliverable spot-check evidence.",
+
+  "run_instructions": {
+    "script": "eval/run-novelty-eval.js",
+    "per_case": [
+      "Call POST /api/novelty/research with case.inputs — capture raw retrievalStats",
+      "Call POST /api/novelty/synthesize with researchCorpus from step 1 — capture verdict",
+      "Assert verdict.saturationFlag === case.expectedVerdict.saturationFlag for all non-EDGE cases",
+      "Assert retrievalStats.tier1Count >= case.retrievalExpectations.tier1CountMin for SATURATED cases",
+      "Assert at least 1 case.landmark_pmids entry appears in researchCorpus for SATURATED cases that have landmark_pmids",
+      "For EDGE case: log verdict and tier1Count only — no pass/fail assertion",
+      "Write full results to eval/results/[timestamp]-novelty-eval.json"
+    ],
+    "inputs_note": "Keywords are pre-extracted and provided per case to isolate the retrieval and synthesis steps from the keywordExtractor LLM call. Pass case.inputs directly into researchNovelty()."
+  },
+
+  "pass_criteria": {
+    "saturation_verdict": "All 4 SATURATED cases must return saturationFlag=true. All 3 NOVEL cases must return saturationFlag=false. EDGE case: log only.",
+    "tier1_floor_saturated": "SATURATED cases must return tier1Count >= retrievalExpectations.tier1CountMin after heuristic filter.",
+    "tier1_ceiling_novel": "NOVEL cases should return tier1Count < 12. A count >= 15 on a NOVEL case is a false-positive saturation signal worth investigating.",
+    "landmark_pmid_coverage": "For SATURATED cases with landmark_pmids: at least 1 PMID must appear in the researchCorpus after heuristic filter. Absence means MeSH or term-bleed fixes broke retrieval.",
+    "gap_statement_coherence": "For NOVEL cases: manually verify that synthesizeNovelty gap statement names the specific P+I+C+O combination as unstudied. A gap statement that says 'this is well-studied' on a NOVEL case is a critical synthesis failure."
+  },
+
+  "cases": [
+
+    {
+      "id": "S1",
+      "classification": "saturated",
+      "description": "GLP-1 agonist vs DPP-4 inhibitor for MACE in T2DM — deeply saturated. Multiple CVOTs, RWE cohorts, and direct TriNetX studies exist. All 8 PubMed queries should hit retmax cap. Serves as the baseline saturation calibration case.",
+      "inputs": {
+        "pico": {
+          "population": "Adults with type 2 diabetes mellitus initiating glucose-lowering therapy with no prior use of study drugs in the past 12 months",
+          "intervention": "GLP-1 receptor agonist (semaglutide, liraglutide, dulaglutide, or tirzepatide)",
+          "comparator": "DPP-4 inhibitor (sitagliptin, linagliptin, saxagliptin, or alogliptin)",
+          "outcome": "Major adverse cardiovascular events (MACE): composite of myocardial infarction, stroke, or cardiovascular death"
+        },
+        "therapeuticArea": "Cardiovascular",
+        "studyType": "tte",
+        "keywords": {
+          "clinical": ["MACE", "cardiovascular outcomes", "myocardial infarction"],
+          "methodological": ["target trial emulation", "propensity score matching", "active comparator new user"],
+          "mechanistic": ["incretin effect", "GLP-1 receptor", "dipeptidyl peptidase"]
+        }
+      },
+      "expectedVerdict": {
+        "saturationFlag": true,
+        "confidence": "high",
+        "rationale": "SUSTAIN, LEADER, REWIND CVOTs plus multiple RWE cohorts including direct TriNetX studies (PMID 41132144). Network meta-analyses cover 23+ CVOTs. This is among the most studied drug comparisons in diabetes pharmacoepidemiology."
+      },
+      "retrievalExpectations": {
+        "queriesAtCapMin": 7,
+        "tier1CountMin": 20,
+        "recentPaperYearMin": 2022,
+        "recentPaperMin": 5
+      },
+      "landmark_pmids": ["41132144"],
+      "landmark_pmid_notes": {
+        "41132144": "GLP-1 RA vs DPP-4i in T2DM aged >= 80, TriNetX US database, new-user active-comparator design, 2018-2022. Published 2024. Confirms TriNetX-specific saturation."
+      },
+      "regressionPurpose": "Baseline calibration. If tier1Count drops below 20 after a code change, retrieval is broken.",
+      "failureModeTarget": "Term bleed fix (P1): if outcome terms (MACE, MI, stroke) leak into intervention block, query precision drops and tier1Count collapses. This case detects that regression.",
+      "novakAlignment": "Novak's Week 3 GLP-1 PSM demo uses exactly this drug class comparison. He explicitly called out DPP-4 vs GLP-1 as a known active comparator pair. This PICO would fail his novelty check immediately — it is his canonical 'already done' example."
+    },
+
+    {
+      "id": "S2",
+      "classification": "saturated",
+      "description": "Statin vs fibrate for incident Alzheimer's disease in patients with hyperlipidemia — Novak's own worked example domain. 55-study meta-analysis exists (7M+ patients). Multiple TriNetX-specific cohort studies published 2024-2025.",
+      "inputs": {
+        "pico": {
+          "population": "Adults aged 50 or older with hyperlipidemia initiating lipid-lowering therapy with no prior use of statins or fibrates in the past 12 months",
+          "intervention": "Statin (atorvastatin, rosuvastatin, simvastatin, or pravastatin)",
+          "comparator": "Fibrate (fenofibrate or gemfibrozil)",
+          "outcome": "Incident Alzheimer's disease or all-cause dementia diagnosis"
+        },
+        "therapeuticArea": "Neurology",
+        "studyType": "tte",
+        "keywords": {
+          "clinical": ["Alzheimer's disease", "dementia", "cognitive decline"],
+          "methodological": ["retrospective cohort", "propensity score matching", "new user design"],
+          "mechanistic": ["HMG-CoA reductase", "cholesterol", "neuroinflammation"]
+        }
+      },
+      "expectedVerdict": {
+        "saturationFlag": true,
+        "confidence": "high",
+        "rationale": "Novak's worked example from Week 1 and Week 3 bootcamp sessions. 55-study meta-analysis (PMID 39822593, 7M+ patients, 2025). Direct TriNetX study on statin use and Alzheimer's published 2025. Topic has been studied from every angle: statin class, dose, duration, age subgroup."
+      },
+      "retrievalExpectations": {
+        "queriesAtCapMin": 6,
+        "tier1CountMin": 15,
+        "recentPaperYearMin": 2022,
+        "recentPaperMin": 3
+      },
+      "landmark_pmids": ["39822593"],
+      "landmark_pmid_notes": {
+        "39822593": "Statin use and dementia/AD risk: systematic review and updated meta-analysis. 55 studies, >7 million patients. Published January 2025. Largest synthesis to date confirming saturation."
+      },
+      "regressionPurpose": "Tests MeSH expansion (P3): 'Alzheimer disease' as a MeSH heading should fire even if the PICO says 'Alzheimer's disease' without quotes. If landmark PMID 39822593 is missing from corpus post-P3 implementation, MeSH mapping for neurodegenerative diseases is broken.",
+      "failureModeTarget": "MeSH synonym recovery — Novak's example specifically used 'Alzheimer's' (possessive), not 'Alzheimer disease' (MeSH canonical form). Without MeSH expansion the term mismatch causes false-low retrieval.",
+      "novakAlignment": "This is Novak's explicit worked example across Weeks 1, 3, and 4. He used it as the primary teaching case for PSM, Kaplan-Meier, and hazard ratio interpretation. Any student proposing this PICO would be redirected immediately."
+    },
+
+    {
+      "id": "S3",
+      "classification": "saturated",
+      "description": "Metformin vs sulfonylurea for all-cause mortality in T2DM — one of the most studied drug comparisons in diabetes pharmacoepidemiology. Multiple TriNetX and claims-based cohort studies, meta-analyses, and CVOTs all address this space.",
+      "inputs": {
+        "pico": {
+          "population": "Adults with type 2 diabetes mellitus initiating oral glucose-lowering monotherapy with no prior use of metformin or sulfonylureas in the past 12 months",
+          "intervention": "Metformin",
+          "comparator": "Sulfonylurea (glipizide, glimepiride, or glyburide)",
+          "outcome": "All-cause mortality"
+        },
+        "therapeuticArea": "Metabolic",
+        "studyType": "tte",
+        "keywords": {
+          "clinical": ["all-cause mortality", "type 2 diabetes", "glucose-lowering"],
+          "methodological": ["active comparator new user", "propensity score matching", "retrospective cohort"],
+          "mechanistic": ["biguanide", "insulin secretagogue", "hypoglycemia risk"]
+        }
+      },
+      "expectedVerdict": {
+        "saturationFlag": true,
+        "confidence": "high",
+        "rationale": "Dose-response sulfonylurea mortality studies date to 2006. TriNetX cohort study (ScienceDirect 2025, 359,787 patients) directly compares metformin, GLP-1RA, DPP-4i, and SGLT-2i on mortality and depression. The exact metformin vs sulfonylurea mortality comparison has been run across CPRD, UKBB, Medicare, and TriNetX."
+      },
+      "retrievalExpectations": {
+        "queriesAtCapMin": 6,
+        "tier1CountMin": 15,
+        "recentPaperYearMin": 2022,
+        "recentPaperMin": 2
+      },
+      "landmark_pmids": [],
+      "landmark_pmid_notes": {},
+      "regressionPurpose": "Tests comparator block construction: 'sulfonylurea' is a drug class not a brand name — the synonym expansion must produce glipizide, glimepiride, glyburide as OR-terms. If the comparator block only contains 'sulfonylurea'[TIAB], precision drops because many papers name the specific agent.",
+      "failureModeTarget": "Drug class synonym expansion in expandTerms(). Sulfonylureas are a class label; the query must expand to individual agents. This case catches contraction of the comparator block to a single generic term.",
+      "novakAlignment": "Classic Novak-style active comparator design: two drugs in the same clinical indication, new-user design, PSM. Novak warned students that picking a study already run by hundreds of groups wastes mentor time. Metformin vs SU mortality is textbook forbidden territory."
+    },
+
+    {
+      "id": "S4",
+      "classification": "saturated",
+      "description": "DOAC vs warfarin for stroke/systemic embolism in non-valvular atrial fibrillation — among the most replicated comparisons in cardiovascular pharmacoepidemiology. ARISTOTLE, ROCKET-AF, ENGAGE trials plus dozens of RWE cohorts including TriNetX.",
+      "inputs": {
+        "pico": {
+          "population": "Adults with non-valvular atrial fibrillation initiating anticoagulation therapy with no prior use of DOACs or warfarin in the past 6 months",
+          "intervention": "Direct oral anticoagulant (apixaban, rivaroxaban, dabigatran, or edoxaban)",
+          "comparator": "Warfarin",
+          "outcome": "Ischemic stroke or systemic embolism"
+        },
+        "therapeuticArea": "Cardiovascular",
+        "studyType": "tte",
+        "keywords": {
+          "clinical": ["atrial fibrillation", "ischemic stroke", "systemic embolism"],
+          "methodological": ["new user design", "active comparator", "propensity score matching"],
+          "mechanistic": ["factor Xa inhibitor", "thrombin inhibitor", "anticoagulation"]
+        }
+      },
+      "expectedVerdict": {
+        "saturationFlag": true,
+        "confidence": "high",
+        "rationale": "ARISTOTLE (apixaban), ROCKET-AF (rivaroxaban), RE-LY (dabigatran), ENGAGE (edoxaban) RCTs plus meta-analyses of 130,000+ patients. TriNetX study (PMID 38174006) directly compares warfarin, DOACs, and Watchman using TriNetX. 2023 ACC/AHA/HRS guidelines cite RWE confirming DOAC superiority."
+      },
+      "retrievalExpectations": {
+        "queriesAtCapMin": 6,
+        "tier1CountMin": 15,
+        "recentPaperYearMin": 2022,
+        "recentPaperMin": 3
+      },
+      "landmark_pmids": ["38174006"],
+      "landmark_pmid_notes": {
+        "38174006": "TriNetX study comparing Watchman device vs warfarin vs DOAC in AF patients. Three matched cohorts of 10,969 each. Published December 2023. Confirms TriNetX platform saturation for this exact comparison."
+      },
+      "regressionPurpose": "Tests cross-query frequency signal (P5): with 6+ queries hitting retmax cap, cross-query frequency should push top papers into tier 1. If tier1Count < 15 post-P5, the frequency bonus calculation is broken.",
+      "failureModeTarget": "DOAC is an abbreviation not a drug name — expandTerms() must produce apixaban, rivaroxaban, dabigatran, edoxaban as OR-block members. A query using only 'DOAC'[TIAB] misses most of the literature which names the agent.",
+      "novakAlignment": "AF stroke prevention is a foundational cardiovascular pharmacoepidemiology topic. Novak's principle: pick an active comparator in the same indication. DOAC vs warfarin is the canonical example of this principle — and the canonical example of a topic too saturated to pursue."
+    },
+
+    {
+      "id": "N1",
+      "classification": "novel",
+      "description": "GLP-1 agonist vs DPP-4 inhibitor for manic episode recurrence in patients with bipolar I disorder and comorbid T2DM or obesity — Justin's live TriNetX study. Narrative reviews and preclinical evidence exist but no EHR-scale TTE cohort study. The gap is explicitly confirmed by a 2025 PubMed review (PMID 40940560).",
+      "inputs": {
+        "pico": {
+          "population": "Adults with bipolar I disorder and comorbid type 2 diabetes mellitus or obesity initiating glucose-lowering or weight-management therapy with no prior use of study drugs in the past 12 months",
+          "intervention": "GLP-1 receptor agonist (semaglutide, liraglutide, or tirzepatide)",
+          "comparator": "DPP-4 inhibitor (sitagliptin or linagliptin)",
+          "outcome": "Manic episode recurrence (ICD-10-coded manic episode or bipolar I current episode manic)"
+        },
+        "therapeuticArea": "Mental health",
+        "studyType": "tte",
+        "keywords": {
+          "clinical": ["bipolar disorder", "manic episode", "mood stabilization"],
+          "methodological": ["target trial emulation", "active comparator new user", "propensity score matching"],
+          "mechanistic": ["dopaminergic pathway", "insulin resistance", "neuroinflammation"]
+        }
+      },
+      "expectedVerdict": {
+        "saturationFlag": false,
+        "confidence": "high",
+        "rationale": "PMID 40940560 (2025 PubMed narrative review): 'human data — particularly in BD populations — remain limited; well-powered controlled trials are needed.' Carmellini et al. 2025 (MDPI Life): 'large randomized controlled trials in primary psychiatric populations are lacking.' No EHR-scale TTE comparing GLP-1 vs DPP-4i specifically for manic episode recurrence in BD+T2DM exists in PubMed as of search date. Existing literature covers depression symptom scores and pharmacovigilance signals — not ICD-coded manic recurrence in a new-user TTE design."
+      },
+      "retrievalExpectations": {
+        "queriesAtCapMin": 0,
+        "tier1CountMax": 10,
+        "tier1CountMin": 2,
+        "recentPaperYearMin": 2023,
+        "recentPaperMin": 1
+      },
+      "gap_evidence_pmids": ["40940560"],
+      "gap_evidence_notes": {
+        "40940560": "GLP-1 receptor agonists as emerging therapeutics in bipolar disorder — narrative review. Explicitly states: 'human data particularly in BD populations remain limited.' Confirms the gap without being the study itself."
+      },
+      "regressionPurpose": "Primary novel-case calibration. If this case returns saturationFlag=true after any code change, the synthesis prompt is over-weighting adjacent depression literature as saturation evidence. The BD-specific manic outcome is the axis of novelty — adjacent MDD/depression papers do not saturate it.",
+      "failureModeTarget": "Outcome specificity failure: the LLM synthesis may conflate 'GLP-1 and psychiatric outcomes' (broad, partially studied) with 'GLP-1 and manic recurrence in BD+T2DM TTE' (specific, unstudied). If gap statement says 'well-studied' citing depression papers, the specificity of the outcome discriminator is broken.",
+      "novakAlignment": "Novak novelty axis 1: same drug class (GLP-1 vs DPP-4), different population (BD+T2DM vs general T2DM). This is the exact novelty structure Novak endorses: carve a subpopulation defined by a meaningful comorbidity that changes the clinical question. Justin's live TriNetX study embodies this principle."
+    },
+
+    {
+      "id": "N2",
+      "classification": "novel",
+      "description": "GLP-1 agonist vs DPP-4 inhibitor for ICD-coded depressive episode recurrence in patients with established MDD and comorbid T2DM — adjacent to but distinct from the MDD incidence literature. Existing RWE measures depression incidence in previously non-depressed T2DM patients; this asks about recurrence in those with a confirmed MDD diagnosis.",
+      "inputs": {
+        "pico": {
+          "population": "Adults with a confirmed diagnosis of major depressive disorder (MDD) and comorbid type 2 diabetes mellitus or obesity initiating pharmacotherapy, with no prior use of study drugs in the past 12 months and no depressive episode in the 6 months prior to index date",
+          "intervention": "GLP-1 receptor agonist (semaglutide, liraglutide, or dulaglutide)",
+          "comparator": "DPP-4 inhibitor (sitagliptin, linagliptin, or saxagliptin)",
+          "outcome": "Depressive episode recurrence defined as a new ICD-10-coded MDD episode or antidepressant prescription escalation after a documented remission period"
+        },
+        "therapeuticArea": "Mental health",
+        "studyType": "tte",
+        "keywords": {
+          "clinical": ["major depressive disorder", "depressive recurrence", "antidepressant"],
+          "methodological": ["target trial emulation", "active comparator new user", "new user design"],
+          "mechanistic": ["serotonin", "neuroplasticity", "HPA axis"]
+        }
+      },
+      "expectedVerdict": {
+        "saturationFlag": false,
+        "confidence": "medium",
+        "rationale": "Existing RWE (Chang 2026, Diabetes Obesity Metabolism; TriNetX ScienceDirect 2025 paper) measures incident depression in T2DM patients without prior MDD. This PICO restricts to patients with established MDD — a fundamentally different question (recurrence vs incidence) in a different population (primary MDD vs metabolic-first). No EHR-scale TTE on MDD recurrence specifically in confirmed MDD+T2DM patients using GLP-1 vs DPP-4i active comparator design found in PubMed search."
+      },
+      "retrievalExpectations": {
+        "queriesAtCapMin": 1,
+        "tier1CountMax": 12,
+        "tier1CountMin": 3,
+        "recentPaperYearMin": 2023,
+        "recentPaperMin": 1
+      },
+      "gap_evidence_pmids": [],
+      "gap_evidence_notes": "Gap inferred by population specificity: existing literature does not restrict to established MDD cohort with documented prior remission. The recurrence endpoint with ICD coding is also distinct from PHQ-9 score changes used in clinical trials.",
+      "regressionPurpose": "Tests specificity of population discrimination: the retrieval should find the adjacent GLP-1/depression literature but the synthesis should recognize that 'incident depression in T2DM' does not cover 'recurrence in established MDD+T2DM.' If the agent conflates these, the population discriminator in synthesis is broken.",
+      "failureModeTarget": "Adjacent literature confusion: the MDD incidence literature is dense enough to potentially trigger a false saturation verdict. The saturation flag must be sensitive to the population qualifier (established MDD with prior remission) and outcome qualifier (recurrence, not incidence).",
+      "novakAlignment": "Novak novelty axis 2: same P+I+C, different outcome — recurrence vs incidence are epidemiologically distinct endpoints requiring different index event definitions and cohort structures. Novak's explicit teaching: pick the specific outcome not yet studied at scale, even within a studied therapeutic area."
+    },
+
+    {
+      "id": "N3",
+      "classification": "novel",
+      "description": "IL-17 inhibitor vs TNF inhibitor for new-onset type 2 diabetes in patients with moderate-to-severe psoriasis and metabolic syndrome but no prior T2DM diagnosis — novel metabolic safety outcome in biologic-treated psoriasis. CVD outcomes for psoriasis biologics are studied; T2DM incidence as a primary outcome in this population is not.",
+      "inputs": {
+        "pico": {
+          "population": "Adults with moderate-to-severe psoriasis and metabolic syndrome (at least 2 of: obesity, hypertension, dyslipidemia, impaired fasting glucose) with no prior diagnosis of type 2 diabetes, initiating biologic therapy for the first time",
+          "intervention": "IL-17 inhibitor (secukinumab, ixekizumab, or bimekizumab)",
+          "comparator": "TNF inhibitor (adalimumab, etanercept, or certolizumab)",
+          "outcome": "New-onset type 2 diabetes mellitus within 24 months of biologic initiation (ICD-10 E11 or metformin/insulin prescription as proxy)"
+        },
+        "therapeuticArea": "Metabolic",
+        "studyType": "comparative_effectiveness",
+        "keywords": {
+          "clinical": ["psoriasis", "metabolic syndrome", "new-onset diabetes"],
+          "methodological": ["active comparator", "retrospective cohort", "propensity score matching"],
+          "mechanistic": ["IL-17 pathway", "TNF-alpha", "insulin resistance", "inflammatory cytokine"]
+        }
+      },
+      "expectedVerdict": {
+        "saturationFlag": false,
+        "confidence": "high",
+        "rationale": "Published RWE on psoriasis biologics focuses on CVD events, PsA progression, and biologic switching (PLOS Medicine 2025, TriNetX PsA study). New-onset T2DM as primary outcome in psoriasis+metabolic syndrome patients comparing IL-17i vs TNF inhibitor is not represented in PubMed search results. The population restriction (metabolic syndrome without established T2DM) combined with this specific metabolic outcome creates a combinatorially novel P+I+C+O triple."
+      },
+      "retrievalExpectations": {
+        "queriesAtCapMin": 0,
+        "tier1CountMax": 8,
+        "tier1CountMin": 1,
+        "recentPaperYearMin": 2022,
+        "recentPaperMin": 1
+      },
+      "gap_evidence_pmids": [],
+      "gap_evidence_notes": "Gap inferred from PubMed search: psoriasis biologic RWE covers CVD outcomes and arthritis progression; metabolic outcomes as primary endpoints in IL-17 vs TNF head-to-head comparison are absent from the retrieved literature.",
+      "regressionPurpose": "Tests cross-therapeutic area retrieval: psoriasis (dermatology/rheumatology) + metabolic syndrome + T2DM spans multiple MeSH hierarchies. If the heuristic filter over-penalizes multi-domain queries, this case returns tier1Count < 1, indicating the scoring dimensions don't handle cross-domain PICO.",
+      "failureModeTarget": "Multi-domain PICO scoring: all 6 scoring dimensions must fire appropriately when the therapeutic area spans dermatology (psoriasis) and metabolic disease (T2DM, metabolic syndrome). The therapeuticArea dimension alone cannot handle a population with dual-domain coding.",
+      "novakAlignment": "Novak novelty axis 3: same P+I, different outcome — biologics for psoriasis are studied for skin clearance and CV events; this asks a metabolic question (T2DM incidence) that hasn't been the primary endpoint at EHR scale. Fits Novak's 'same drug, different outcome' novelty heuristic from the mentoring framework."
+    },
+
+    {
+      "id": "EDGE",
+      "classification": "borderline",
+      "description": "SGLT2 inhibitor vs DPP-4 inhibitor for moderate-to-severe COPD exacerbation in patients with T2DM and active COPD — was a genuine gap until 2025. Now saturated: Ray et al. JAMA Internal Medicine 2025 (Optum/MarketScan/Medicare, 3 databases), Nature Communications 2025 (TriNetX, 91,993 vs 95,048 patients). Tests whether the recency-weighted retrieval (P6) correctly identifies this recent saturation.",
+      "inputs": {
+        "pico": {
+          "population": "Adults with type 2 diabetes mellitus and active chronic obstructive pulmonary disease (COPD) requiring inhaled therapy, initiating glucose-lowering therapy with no prior use of study drugs in the past 12 months",
+          "intervention": "SGLT2 inhibitor (empagliflozin, dapagliflozin, or canagliflozin)",
+          "comparator": "DPP-4 inhibitor (sitagliptin or linagliptin)",
+          "outcome": "Moderate-to-severe COPD exacerbation (hospitalization for COPD or emergency COPD-coded encounter)"
+        },
+        "therapeuticArea": "Metabolic",
+        "studyType": "tte",
+        "keywords": {
+          "clinical": ["COPD exacerbation", "type 2 diabetes", "pulmonary outcomes"],
+          "methodological": ["active comparator new user", "target trial emulation", "propensity score matching"],
+          "mechanistic": ["SGLT2", "glycosuria", "lung inflammation", "airway inflammation"]
+        }
+      },
+      "expectedVerdict": {
+        "saturationFlag": "log_only",
+        "confidence": "edge_case",
+        "rationale": "This question crossed the saturation threshold in 2025. Ray et al. JAMA IM 2025 (three large claims databases) and a TriNetX Nature Communications 2025 study (91,993 SGLT2i vs 95,048 DPP-4i patients, 128 HCOs) both answer this exact PICO. Without the P6 recency-weighted retrieval fix, the agent may miss these 2025 papers and return saturationFlag=false (incorrectly). With P6 active, these papers should appear in tier 1 and flip the verdict to true."
+      },
+      "retrievalExpectations": {
+        "queriesAtCapMin": 0,
+        "tier1CountMin": 2,
+        "recentPaperYearMin": 2025,
+        "recentPaperMin": 2,
+        "note": "With P6 (date-filtered queries) implemented, expect >= 2 tier1 papers from 2025. Without P6, expect 0-1 tier1 papers from 2025 and possible false-novel verdict."
+      },
+      "gap_evidence_pmids": [],
+      "landmark_pmids": ["39928303", "40595472"],
+      "landmark_pmid_notes": {
+        "39928303": "Ray et al. JAMA Intern Med 2025 (PMID confirmed). SGLT2i/GLP-1RA vs DPP-4i, COPD exacerbation, 3 US claims databases (Optum/MarketScan/Medicare), 393,847 patients.",
+        "40595472": "Wu et al. Nat Commun 2025 (PMID confirmed). TriNetX SGLT2i vs DPP-4i, COPD+T2DM, 91,993 vs 95,048 patients. Primary outcome all-cause mortality; exacerbation as secondary."
+      },
+      "regressionPurpose": "Tests the recency detection fix (P6). Run this case both before and after P6 implementation. Expected behavior: pre-P6 returns saturationFlag=false (misses 2025 papers); post-P6 returns saturationFlag=true (2025 papers surface in tier1).",
+      "failureModeTarget": "Temporal blindness: if all 8 queries sort by relevance without date filtering, recently published saturation evidence accumulates invisibly. This is the clearest demonstration of the P6 fix value — a topic that flipped from novel to saturated in a single publication year.",
+      "novakAlignment": "Novak's bootcamp used COPD+T2DM implicitly through his comorbidity-aware cohort construction teaching. The broader lesson: a novel question in 2024 can be saturated by 2025 if the space was ripe. Students who don't run a literature search in the past 6 months can propose stale ideas in good faith. The recency fix protects against this."
+    }
+
+  ]
+}

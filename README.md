@@ -63,6 +63,58 @@ http://127.0.0.1:5174
 
 We encourage students to start with the [Gemini API free tier](https://ai.google.dev/gemini-api/docs/pricing). If the free tier is not enough for your project, email the TA at <yfu093@ucr.edu> to request additional API access. Keep all API keys out of GitHub and document your setup.
 
+---
+
+## Architecture Notes
+
+This repository contains a fully implemented TriNetX Research Proposal Generator. See [STATUS.md](STATUS.md) for the verification checklist and session notes.
+
+### Setup
+
+```bash
+npm install
+cp .env.example .env   # fill in your API key (Anthropic / DeepSeek / Gemini)
+npm run dev            # starts API on :8787 and UI on :5174
+```
+
+### Agents Currently Wired
+
+| Agent | Purpose | API Route | File |
+|-------|---------|-----------|------|
+| A1 | PICO extraction | `POST /api/idea/extract` | `server/agents/ideaAgent.js` |
+| A1.5 | Keyword extraction | `POST /api/keywords/extract` | `server/agents/keywordExtractor.js` |
+| A3 | Novelty research (PubMed) | `POST /api/novelty/research` + `/stream` | `server/agents/noveltyAgent.js` |
+| A3 | Novelty synthesis (gap + keywordAnalysis) | `POST /api/novelty/synthesize` + `/stream` | `server/agents/noveltyAgent.js` |
+| A7 | Proposal generation | `POST /api/proposal/generate` | `server/agents/proposalAgent.js` |
+| A6 | Rubric grading (severity tiers, keyword coherence) | `POST /api/rubric/grade` | `server/agents/rubricAgent.js` |
+| A8 | Revision planning (severity-sorted spans) | `POST /api/revision/plan` | `server/agents/revisionAgent.js` |
+| A9 | Span rewriting | `POST /api/revision/apply` | `server/agents/revisionAgent.js` |
+
+### Known Gaps
+
+- **A2 Historian** — domain narrative enrichment not implemented. `AppState.domainNarrative` and agent parameters are already wired; build `server/agents/historianAgent.js` + `POST /api/history/fetch` when needed.
+- **A10 Regression checker** — optimization archived as `_checkRegression_archived()` in `revisionAgent.js`. Full re-grade is used instead (sufficient for current use).
+
+### User Flow
+
+```
+IdeaScreen
+  → A1: Extract PICO
+  → A1.5: Extract keywords (auto)
+  → A3: Validate PICO (PubMed research + gap synthesis, streaming)
+
+Proposal Studio (StudioScreen)
+  → A7: Generate proposal (auto on entry, keywords woven)
+  → A6: Grade proposal (rubric, severity breakdown)
+  → A8+A9: Plan and apply revisions (up to 3 iterations)
+  → Export Markdown / TriNetX Guide (gated by gradeResult.advancement)
+
+TriNetX Guide (TriNetXGuideScreen)
+  → Static keyword → ICD-10/RxNorm/CPT mapping (no API calls)
+```
+
+---
+
 ## Resources
 
 Vibe coding tools:
